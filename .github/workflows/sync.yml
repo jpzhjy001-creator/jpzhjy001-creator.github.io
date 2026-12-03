@@ -29,7 +29,7 @@ jobs:
           fetch "https://aka.doubaocdn.com/s/QV7ddnalGW" site/index.html || echo "WARN site/index"
           fetch "https://aka.doubaocdn.com/s/LcjkpqLtSY" site/works.html || echo "WARN site/works"
           fetch "https://aka.doubaocdn.com/s/7eXWqwQzyJ" site/price.html || echo "WARN site/price"
-          fetch "https://aka.doubaocdn.com/s/yXZl7CEXpU" site/class.html || echo "WARN site/class"
+          fetch "https://aka.doubaocdn.com/s/CczuMnMf04" site/class.html || echo "WARN site/class"
           fetch "https://aka.doubaocdn.com/s/jfyeOJO56a" site/visit.html || echo "WARN site/visit"
           : > .nojekyll
           ls -l index.html admin.html site/
