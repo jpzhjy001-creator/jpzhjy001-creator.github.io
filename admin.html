@@ -4217,6 +4217,14 @@ function viewReport(){
     <input class="inp" type="file" accept=".json" onchange="importJSON(this)">
     <div class="hint">数据存在这台手机/电脑的浏览器里。换设备前先导出备份，再在新设备上恢复。</div>
     ${(() => {
+      const on = !(db.settings && db.settings.autoBakOff);
+      const at = (db.settings && db.settings.autoBakAt) || '';
+      const today = at === TODAY();
+      const box = 'margin-top:8px;padding:10px 12px;border-radius:11px;font-size:11.5px;line-height:1.85';
+      if (!on) return `<div style="${box};background:#f6f6f6;border:1px solid #e6e2de;color:#7d726c"><b>每天自动备份：已关掉</b><br>关掉之后只靠你自己每周导一次。<span style="color:#a5761c;text-decoration:underline;cursor:pointer" onclick="autoBakOnAgain()">重新打开</span></div>`;
+      return `<div style="${box};background:#f2f8f2;border:1px solid #d6e8d6;color:#3f6b45"><b>每天自动备份：开着</b><br>${today ? '今天已经自动存过一份，在「下载」里：野田美甲-自动备份-' + esc(at) + '.json。再发一份到微信收藏才算真的离开这台手机。' : '今天还没存。开门时如果没弹，点下面的按钮补一份。'}<br><span style="color:#3f7a49;text-decoration:underline;cursor:pointer" onclick="autoDailyBak(true) && toast('又存了一份到「下载」')">现在再存一份</span> · <span style="color:#7d6a52;text-decoration:underline;cursor:pointer" onclick="autoBakOff()">不要自动存</span></div>`;
+    })()}
+    ${(() => {
       const bl = bakList().sort((a,b) => String(b.d).localeCompare(String(a.d)));
       if (!bl.length) return '<div class="hint">手机自己留的底：还没有（每天第一次动账前会自动留一份，最近 ' + BAK_MAX + ' 天）。</div>';
       const one = x => `${esc(x.d)} · ${(x.db.orders||[]).length} 单 <span style="color:#8a6fb0;text-decoration:underline;cursor:pointer" onclick="restoreBak('${x.d}')">恢复到这天</span>`;
@@ -4501,6 +4509,45 @@ function exportJSON(){
   toast('已导出，还差一步：发出去');
   setTimeout(()=>{ render(); }, 1200);
   setTimeout(()=>{ backupSentAsk(); }, 900);
+}
+/* 每天第一次开门，自动存一份备份到下载文件夹。
+   目的：不指望人记得点，也不指望她每周都导出——一天一份，丢了最多丢一天。
+   文件名带日期，方便在文件管理里一眼认出哪份是新的。 */
+function autoBakOn(){
+  if (!db.settings) db.settings = {};
+  return db.settings.autoBakOff ? false : true;
+}
+function autoDailyBak(force){
+  try {
+    if (!db || !db.settings) return false;
+    if (!autoBakOn() && !force) return false;
+    const n = (db.orders||[]).length + (db.customers||[]).length;
+    if (n < 1) return false;
+    if (!force && db.settings.autoBakAt === TODAY()) return false;
+    db.settings.autoBakAt = TODAY();
+    db.settings.lastBackupAt = TODAY();
+    saveDB();
+    download('野田美甲-自动备份-' + TODAY() + '.json', JSON.stringify(db, null, 2));
+    return true;
+  } catch(e) { return false; }
+}
+function autoBakRun(){
+  const ok = autoDailyBak(false);
+  if (ok) {
+    toast('今天的第一份备份已存到「下载」：野田美甲-自动备份-' + TODAY());
+    setTimeout(()=>{ render(); }, 1400);
+    setTimeout(()=>{
+      if (typeof backupSentAsk === 'function') backupSentAsk();
+    }, 2600);
+  }
+}
+function autoBakOff(){
+  db.settings.autoBakOff = true; saveDB(); closeModal(); render();
+  toast('已关掉每天自动存，记得自己每周导一次');
+}
+function autoBakOnAgain(){
+  db.settings.autoBakOff = false; db.settings.autoBakAt = ''; saveDB(); closeModal(); render();
+  toast('已打开：每天第一次开门自动存一份');
 }
 function copyBackup(){
   db.settings.lastBackupAt = TODAY(); db.settings.backupSentAt = TODAY(); saveDB();
@@ -4919,6 +4966,8 @@ function startApp(){
   AWAY = awayScan();
   if (typeof cloudCheckOnOpen === 'function') setTimeout(cloudCheckOnOpen, 800);
   render();
+  /* 每天第一份自动备份：等页面画完再存，别抢首屏 */
+  if (typeof autoBakRun === 'function') setTimeout(autoBakRun, 2200);
   /* 客人自己约的：开门先收一次，之后每 5 分钟看一眼 */
   if (typeof inboxScan === 'function' && inhReady()){
     setTimeout(() => { inboxScan(true); }, 2500);
