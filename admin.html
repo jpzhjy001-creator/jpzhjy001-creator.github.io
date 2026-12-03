@@ -608,10 +608,106 @@ function pickRestore(){
 }
 function saveDB(noCloud){
   snapshotDay();
-  try { localStorage.setItem(KEY, JSON.stringify(db)); }
-  catch(e){ toast('保存失败，请检查浏览器存储权限'); }
+  let raw = null, ok = false, err = null;
+  try { raw = JSON.stringify(db); } catch(e){ raw = null; err = { message: '账本拼不起来' }; }
+  if (raw != null) {
+    try {
+      localStorage.setItem(KEY, raw);
+      ok = (localStorage.getItem(KEY) || '') === raw;   // 写完读回来对一遍，防「写成功其实被截断」
+      if (!ok) err = { message: '写进去读不回来' };
+    } catch(e){ ok = false; err = e; }
+  }
+  if (ok) SAVE_FAIL = null; else saveFail(err || { message: '写进去读不回来' });
   if (!noCloud && typeof cloudSchedule === 'function') cloudSchedule();
+  return ok;
 }
+
+/* ===== 写不进去的兜底 =====
+   手机存储满了、开了无痕、浏览器限制存储，setItem 会直接报错。
+   以前只弹一句就过去了：屏幕上数还在，人以为记好了，第二天打开单子没了。
+   现在：记下这次失败 → 每一页顶上挂红条 → 给「导出备份 / 腾地方 / 再存一次」三个动作 → 关页面前拦一下。 */
+let SAVE_FAIL = null;
+const STORE_CAP = 5 * 1024 * 1024;   // 浏览器一般给 5MB，百分比按这个估
+function storeHealth(){
+  const used = storeUsed(), pct = storePct();
+  const color = pct >= 90 ? '#c2385c' : (pct >= 70 ? '#b78425' : '#4f8a63');
+  const bg = pct >= 90 ? '#fdeef2' : (pct >= 70 ? '#fff8e8' : '#f1f8f3');
+  const word = pct >= 90 ? '快满了，今天就把备份导出去' : (pct >= 70 ? '有点挤了，可以清一次旧底' : '地方还够，正常用');
+  let bakN = 0;
+  try { bakN = bakList().length; } catch(e){}
+  const ordN = (db.orders || []).length, cusN = (db.customers || []).length;
+  const pctWord = (used > 0 && pct < 1) ? '<1' : String(pct);
+  return `<div style="background:${bg};border-radius:10px;padding:10px 11px">
+    <div style="display:flex;align-items:baseline;gap:6px">
+      <div style="font-size:19px;font-weight:700;color:${color};line-height:1.1">${pctWord}%</div>
+      <div style="font-size:11.5px;color:${color};opacity:.85">已用 ${szText(used)} / 大约 ${szText(STORE_CAP)}</div>
+    </div>
+    <div style="height:7px;background:#fff;border-radius:99px;margin-top:7px;overflow:hidden;border:1px solid rgba(0,0,0,.04)">
+      <div style="height:100%;width:${Math.max(2,pct)}%;background:${color};border-radius:99px"></div>
+    </div>
+    <div style="font-size:11.5px;line-height:1.75;color:#6b5566;margin-top:7px">${word}。账上是 ${ordN} 单、${cusN} 位客人，每天自己留的底现在有 ${bakN} 份。
+    ${SAVE_FAIL ? '<br><b style="color:#b3254a">刚才有一次没存进去，先导出备份。</b>' : ''}</div>
+  </div>`;
+}
+
+function storeUsed(){
+  let n = 0;
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      n += (((k || '').length) + ((localStorage.getItem(k) || '').length)) * 2;
+    }
+  } catch(e){}
+  return n;
+}
+function storePct(){ return Math.max(0, Math.min(100, Math.round(storeUsed() / STORE_CAP * 100))); }
+function szText(n){ return n < 1024 ? (n + ' B') : (n < 1048576 ? (Math.round(n / 1024) + ' KB') : ((n / 1048576).toFixed(1) + ' MB')); }
+function saveFail(e){
+  const msg = String((e && e.message) || e || '');
+  const quota = /quota|exceed|full|space/i.test(msg);
+  const short = /读不回来/.test(msg);
+  SAVE_FAIL = { at: Date.now(), why: short ? '写进去了，读回来对不上（这台浏览器在压缩或限制存储）'
+    : (quota ? '这台手机的浏览器存储满了' : '浏览器不让写（可能开了无痕，或存储被限制了）') };
+  try { toast('没存进手机：' + SAVE_FAIL.why); } catch(_){}
+  if (!IN_RENDER) { try { render(); } catch(_){} }
+  return false;
+}
+function saveFailBar(){
+  if (!SAVE_FAIL) return '';
+  return `<div class="card" style="background:#fff5f7;border:1px solid #f0b6c6">
+    <div style="font-weight:700;font-size:14px;color:#b3254a">刚才那一下没存进手机</div>
+    <div style="font-size:11.5px;line-height:1.8;color:#8a5566;margin-top:4px">${esc(SAVE_FAIL.why)}。屏幕上的数还在，但一关就没了。先导出备份，再点「腾地方」，然后重存一次。</div>
+    <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:7px;margin-top:9px">
+      <button class="btn mini" style="width:100%;margin:0;padding:9px 2px;font-size:11.5px" onclick="exportJSON()">先导出</button>
+      <button class="btn mini ghost" style="width:100%;margin:0;padding:9px 2px;font-size:11.5px" onclick="freeSpace()">腾地方</button>
+      <button class="btn mini ghost" style="width:100%;margin:0;padding:9px 2px;font-size:11.5px" onclick="saveDB();render()">再存一次</button>
+    </div>
+  </div>`;
+}
+/* 腾地方：先把每日留底收敛到最近 3 份（最占地方的就是它们），再重存一次 */
+function freeSpace(){
+  const before = storeUsed();
+  let freed = 0, kept = 0;
+  try {
+    const list = bakList();
+    if (list.length > 3) {
+      const keep = list.slice(-3), drop = list.length - keep.length;
+      const old = (localStorage.getItem(BAK_KEY) || '').length * 2;
+      try { localStorage.setItem(BAK_KEY, JSON.stringify(keep)); kept = drop; freed += old; }
+      catch(e){ try { localStorage.removeItem(BAK_KEY); kept = drop; freed += old; } catch(_){} }
+    }
+  } catch(e){}
+  const afterTrim = storeUsed();
+  const ok = saveDB(true);
+  render();
+  const freedN = Math.max(0, before - afterTrim);
+  if (ok) toast('腾出 ' + szText(freedN) + (kept ? ('（收掉 ' + kept + ' 份旧底）') : '') + '，这次存进去了');
+  else toast('还是没空间。先把备份导出去，再清一下浏览器缓存 —— 账本没导出去之前千万别清');
+  return ok;
+}
+window.addEventListener('beforeunload', function(e){
+  if (SAVE_FAIL) { e.preventDefault(); e.returnValue = ''; return ''; }
+});
 
 let ui = {
   tab: 'today',
@@ -723,10 +819,13 @@ function remindWords(c){
 /* ========== 渲染入口 ========== */
 function go(tab){ ui.tab = tab; window.scrollTo(0,0); render(); }
 function gotoDay(d){ ui.adt = d; ui.tab = 'appts'; window.scrollTo(0,0); render(); }
+let IN_RENDER = false;
 function render(){
   $('#topdate').textContent = (() => { const d = new Date(); return (d.getMonth()+1)+'月'+d.getDate()+'日 周'+WK[d.getDay()]; })();
   const view = { today:viewToday, customers:viewCustomers, bill:viewBill, appts:viewAppts, train:viewTrain, report:viewReport }[ui.tab];
-  $('#app').innerHTML = (ui.tab === 'today' ? (corruptBar() + lostBar() + awayBar() + bakNudgeBar() + inboxBar()) : '') + view();
+  IN_RENDER = true;
+  $('#app').innerHTML = (ui.tab === 'today' ? (corruptBar() + lostBar() + awayBar() + bakNudgeBar() + inboxBar()) : '') + saveFailBar() + view();
+  IN_RENDER = false;
   $$('.nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === ui.tab));
   if (ui.tab === 'bill') updateBillSum();
   updateMeter();
@@ -4168,6 +4267,13 @@ function viewReport(){
         <div class="n2">${esc(nd.tip)}</div>
       </div>
     </div>`).join('')}
+  </div>
+
+  <div class="h2">这台手机还能撑多久 <span class="more">${storePct() >= 90 ? '快满了' : (storePct() >= 70 ? '有点挤' : '还很空')}</span></div>
+  <div class="card">
+    ${storeHealth()}
+    <div class="hint" style="margin-top:0">账本、每天自己留的底、都在这台手机的浏览器里，各有上限。用到九成以上，新的单子就可能存不进去 —— 那时顶上会挂红条，先把备份导出去。</div>
+    <button class="btn ghost" style="margin-top:8px" onclick="freeSpace()">清掉旧底，腾点地方</button>
   </div>
 
   <div class="h2">云端兜底 <span class="more">${cloudReady() ? (CLOUD_STATE.msg || '已配置') : '没配就只存这台手机'}</span></div>
