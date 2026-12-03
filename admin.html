@@ -1681,6 +1681,13 @@ function finishStu(id){
   const s = db.students.find(x => x.id === id);
   if (!s) return;
   if (s.status === '待开课') { toast(s.name + ' 还没开课，先点「开课了」定下日子'); return; }
+  /* 天数没上满就点结业：按钮平时不出现，但历史数据/误触会走到这里。
+     以前这里直接放行，2/14 天也能"结业"，校友墙和作品说法就是虚的。扣住这一下。 */
+  const _done = stuDone(s), _tot = stuTotal(s);
+  if (_done < _tot && !confirm(s.name + ' 才上了 ' + _done + '/' + _tot + ' 天，确定现在就办结业？')) {
+    toast(s.name + ' 还差 ' + (_tot - _done) + ' 天，上满再结业');
+    return;
+  }
   const owe = Math.max(0, Number(s.fee||0) - Number(s.paid||0));
   if (owe > 0) { toast(s.name + ' 还差 ¥' + money(owe) + '，先把尾款收了再结业'); collectFee(id); return; }
   s.status = '结业';
