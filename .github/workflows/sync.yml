@@ -24,7 +24,7 @@ jobs:
             return 1
           }
           fetch "https://aka.doubaocdn.com/s/iKGQkwVBms" index.html
-          fetch "https://aka.doubaocdn.com/s/ZyJritQqmW" admin.html
+          fetch "https://aka.doubaocdn.com/s/SXp9C0ScJp" admin.html
           mkdir -p site
           fetch "https://aka.doubaocdn.com/s/QV7ddnalGW" site/index.html || echo "WARN site/index"
           fetch "https://aka.doubaocdn.com/s/LcjkpqLtSY" site/works.html || echo "WARN site/works"
