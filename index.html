@@ -739,6 +739,17 @@ body{ padding-bottom:calc(var(--kb,0px) + 8px) }
       </div>
     </div>
   </div>
+<div class="sec" id="mineWrap" style="display:none">
+    <h2>你约好的这一单</h2>
+    <div class="card" style="padding:14px 15px">
+      <div id="mineTxt" style="font-size:13.5px;color:#5c5459;line-height:1.8"></div>
+      <div style="display:flex;gap:9px;margin-top:11px">
+        <button class="btn ghost" style="flex:1;font-size:12.5px;margin-top:0" onclick="moveMine()">改个时间</button>
+        <button class="btn ghost" style="flex:1;font-size:12.5px;margin-top:0" onclick="cancelMine()">不去了</button>
+      </div>
+      <div style="font-size:11.5px;color:#9a8790;line-height:1.7;margin-top:9px">改期、取消都不用打电话，点一下就告诉店里了；提前 4 小时说一声，不收任何费用。</div>
+    </div>
+  </div>
 <div class="sec" id="book">
     <h2>在线预约</h2>
     <p class="tip">选个时间，我们会提前跟你确认。临时有事随时改，不扣钱。</p>
@@ -1157,14 +1168,21 @@ function submitBook(){
   dropKeyboard(); $('mask').classList.add('on');
   /* 交到店里：配置好了就直接进店里的预约本；没配好、没网，就还是原来那句「发给店主」 */
   if (inboxReady()){
+    var _mv = !!MOVE_NO;
+    var _no = _mv ? MOVE_NO : no;
+    var _rec = { kind:'appt', no:_no, name:name, phone:phone, date:picked.date,
+                time:picked.time, service:svc, note:note, ref:REFN || '',
+                at:(new Date()).getTime() };
+    if (_mv) _rec.act = 'move';
     $('popTitle').textContent = '正在交给店里…';
     $('popSub').textContent = '这条会直接进店里的预约本，不用再发微信';
-    inboxSend({ kind:'appt', no:no, name:name, phone:phone, date:picked.date,
-                time:picked.time, service:svc, note:note, ref:REFN || '',
-                at:(new Date()).getTime() }).then(function(ok){
+    inboxSend(_rec).then(function(ok){
       if (ok){
+        mineSave({ no:_no, name:name, phone:phone, date:picked.date, time:picked.time, service:svc });
+        MOVE_NO = '';
+        $('popCode').textContent = '预约号 ' + _no + ' · 到店报这个';
         $('popIc').textContent = '✓';
-        $('popTitle').textContent = '店里已经收到了';
+        $('popTitle').textContent = (_mv ? '时间改好了' : '店里已经收到了');
         $('popSub').textContent = '到店报预约号就行；想改时间，把下面这句发给店主也可以';
       } else {
         $('popTitle').textContent = '没发出去，把这句话发给店主也一样';
@@ -1315,6 +1333,44 @@ function submitApply(){
     });
   }
 }
+/* ===== 我约好的这一单：自己改时间、自己说不来了 ===== */
+var MYKEY = 'yeda_mine_v1';
+var MOVE_NO = '';
+var MY = null;
+try { MY = JSON.parse(localStorage.getItem(MYKEY) || 'null'); } catch(e){ MY = null; }
+function mineSave(o){ MY = o; try { localStorage.setItem(MYKEY, JSON.stringify(o)); } catch(e){} paintMine(); }
+function mineClear(){ MY = null; try { localStorage.removeItem(MYKEY); } catch(e){} paintMine(); }
+function paintMine(){
+  var w = $('mineWrap'), t = $('mineTxt');
+  if (!w || !t) return;
+  if (!MY || !MY.no || !MY.date){ w.style.display = 'none'; return; }
+  if (MY.date < ds(new Date())){ w.style.display = 'none'; return; }
+  var d0 = new Date(MY.date + 'T' + (MY.time || '10:00') + ':00');
+  t.innerHTML = '<b style="color:#b5566f;font-size:14px">' + (d0.getMonth() + 1) + '月' + d0.getDate()
+    + '日 周' + '日一二三四五六'.charAt(d0.getDay()) + ' ' + (MY.time || '') + '</b>　' + (MY.service || '')
+    + '<br><span style="font-size:12px;color:#9a8790">预约号 ' + MY.no + ' · 到店报这个</span>';
+  w.style.display = 'block';
+}
+function moveMine(){
+  if (!MY || !MY.no) return;
+  MOVE_NO = MY.no;
+  closePop();
+  toast('选新的日期和时间，再点「提交预约」');
+  var b = $('book');
+  if (b && b.scrollIntoView) b.scrollIntoView({ behavior:'smooth' });
+}
+function cancelMine(){
+  if (!MY || !MY.no) return;
+  if (!confirm('确认不来这一单了？点「确定」就告诉店里，不收费。')) return;
+  toast('正在告诉店里…');
+  inboxSend({ kind:'appt', act:'cancel', no:MY.no, name:MY.name || '', phone:MY.phone || '',
+              service:MY.service || '', date:MY.date || '', time:MY.time || '' })
+    .then(function(ok){
+      toast(ok ? '已经跟店里说了，这单取消了' : '没发出去，直接把这条消息发给店主也行');
+      if (ok) mineClear();
+    });
+}
+paintMine();
 function closePop(){ $('mask').classList.remove('on'); }
 function shareOrCopy(){
   var txt = $('popTxt').textContent;
