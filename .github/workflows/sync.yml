@@ -18,8 +18,14 @@ jobs:
           set -e
           curl -fsSL "https://aka.doubaocdn.com/s/iKGQkwVBms" -o index.html
           curl -fsSL "https://aka.doubaocdn.com/s/WUUYSO7hOn" -o admin.html
+          mkdir -p site
+          curl -fsSL "https://aka.doubaocdn.com/s/QV7ddnalGW" -o site/index.html || true
+          curl -fsSL "https://aka.doubaocdn.com/s/LcjkpqLtSY" -o site/works.html || true
+          curl -fsSL "https://aka.doubaocdn.com/s/7eXWqwQzyJ" -o site/price.html || true
+          curl -fsSL "https://aka.doubaocdn.com/s/AqgIvUc2es" -o site/class.html || true
+          curl -fsSL "https://aka.doubaocdn.com/s/jfyeOJO56a" -o site/visit.html || true
           : > .nojekyll
-          ls -l index.html admin.html
+          ls -l index.html admin.html site/
       - name: push-back
         run: |
           set -e
