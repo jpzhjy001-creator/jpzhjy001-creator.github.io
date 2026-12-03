@@ -932,6 +932,7 @@ function viewToday(){
   const overdue = db.appointments.filter(a => a.date < t && a.status === '待服务')
     .sort((a,b) => (a.date + a.time).localeCompare(b.date + b.time));
   const refWait = refWaitList();
+  const fitWait = fitWaitList();
   const tmrKey = addDays(t, 1);
   const tmrAppts = db.appointments.filter(a => a.date === tmrKey && a.status !== '已取消')
     .sort((a,b) => String(a.time||'').localeCompare(String(b.time||'')));
@@ -1046,6 +1047,28 @@ function viewToday(){
     ${overdue.length > 4 ? `<div class="hint">还有 ${overdue.length - 4} 单在预约页</div>` : ''}
     ${overdue.filter(a => diffDays(a.date,t) > 7).length ? `<button class="btn ghost mini" style="width:100%;margin:2px 0 6px;color:#8a7f85" onclick="clearStale()">把 7 天前的 ${overdue.filter(a => diffDays(a.date,t) > 7).length} 单一起标为没来</button>` : ''}
     <div class="hint">点「没来」会给她记一次爽约。爽约两次以上的，下次约就让她先交 50 定金——这句你直接照说，客人不会翻脸。</div>
+  </div>` : ''}
+
+  ${fitWait.length ? `
+  <div class="h2">客人自己约的 ${fitWait.length} 条，得回她一句</div>
+  <div class="card">
+    ${fitWait.slice(0,4).map(a => `
+    <div class="item" style="display:block">
+      <div style="display:flex;gap:9px;align-items:flex-start">
+        <div class="av" style="background:#fff5e2;color:#a5761c;font-size:13px">${esc((a.name||'?').slice(0,1))}</div>
+        <div style="flex:1;min-width:0">
+          <div class="n1">${esc(a.name)} <span style="font-size:11px;font-weight:400;color:var(--muted)">${esc(String(a.date).slice(5))} ${esc(a.time)} · ${esc(a.service || '没写项目')}</span></div>
+          <div class="n2">${esc(a.fitWhy || '')}${a.fitAltTime ? '，建议挪到 ' + esc(fitWhen(a)) : ''}</div>
+          <div class="n2"><span style="color:#c98a9e;text-decoration:underline" onclick="copyFitAsk('${a.id}')">给她发句话</span></div>
+        </div>
+      </div>
+      <div style="display:flex;gap:7px;margin-top:8px">
+        ${a.fitAltTime ? `<button class="btn mini" style="flex:1" onclick="fitAccept('${a.id}')">挪到 ${esc(fitWhen(a))}</button>` : `<button class="btn mini" style="flex:1" onclick="copyFitAsk('${a.id}')">问她哪天空</button>`}
+        ${a.fit === 'full' ? `<button class="btn mini ghost" style="flex:1" onclick="fitKeep('${a.id}')">就按她写的</button>` : ''}
+      </div>
+    </div>`).join('')}
+    ${fitWait.length > 4 ? `<div class="hint">还有 ${fitWait.length - 4} 条在预约页</div>` : ''}
+    <div class="hint">她在手机上点的，没法当场跟你商量时间。撞上了就按建议挪一句，别让她白跑一趟。</div>
   </div>` : ''}
 
   ${refWait.length ? `
@@ -6042,11 +6065,39 @@ function inboxTake(rec){
     refC.refCount = (Number(refC.refCount) || 0) + 1;
   }
   const _need = svcMin(rec.service || ''), _s0 = hhmm2min(time);
-  const _pick = whoFreeAt(date, _s0, _s0 + _need)[0] || staffList().map(s => ({ s: s, t: nextFreeFor(s, date, _s0, _need) })).sort((a, b) => a.t - b.t)[0].s;
+  /* 客人自己点的，没法当场商量时间：撞店休 / 时间已过 / 两人都有单，都要留个话给她 */
+  const _nowMin = (function(){ const n = new Date(); return n.getHours() * 60 + n.getMinutes(); })();
+  const _isToday = date === TODAY();
+  const _past = date < TODAY() || (_isToday && _s0 + _need <= _nowMin);
+  const _closed = isClosed(date);
+  const _free = whoFreeAt(date, _s0, _s0 + _need);
+  const _staffs = staffList();
+  const _pick = _free[0] || _staffs.slice().sort((a, b) => nextFreeFor(a, date, _s0, _need) - nextFreeFor(b, date, _s0, _need))[0];
+  const _full = !_free.length;
+  let _fit = '', _fitWhy = '', _fitAltD = date, _fitAltT = '';
+  if (_closed){
+    _fit = 'closed'; _fitWhy = closedWhy(date) || '这天标了店休';
+    let _dd = date;
+    for (let i = 0; i < 14; i++){ _dd = addDays(date, i); if (!isClosed(_dd)) break; }
+    _fitAltD = _dd; _fitAltT = time;
+  } else if (_past){
+    _fit = 'past'; _fitWhy = '她写的时间已经过了';
+    if (_isToday){
+      const _t2 = nextFreeFor(_pick, date, Math.max(_nowMin, 600), _need);
+      if (_t2 + _need <= 21 * 60){ _fitAltD = date; _fitAltT = min2hhmm(_t2); }
+      else { _fitAltD = addDays(date, 1); _fitAltT = '10:00'; }
+    } else {
+      _fitAltD = TODAY(); _fitAltT = min2hhmm(nextFreeFor(_pick, TODAY(), Math.max(_nowMin, 600), _need));
+    }
+  } else if (_full){
+    _fit = 'full'; _fitWhy = '这个点两个人手上都有单';
+    _fitAltD = date; _fitAltT = min2hhmm(nextFreeFor(_pick, date, _s0, _need));
+  }
   db.appointments.push({ id: uid(), cid: c.id, name: c.name, phone: c.phone || '',
     date, time, service: rec.service || '', staff: _pick, dur: _need, hands: 1, status:'待服务',
+    fit: _fit, fitWhy: _fitWhy, fitAltDate: _fitAltD, fitAltTime: _fitAltT,
     note: (rec.note || '') + (refC ? (rec.note ? ' ｜ ' : '') + refC.name + ' 推荐' : '') +
-          (isClosed(date) ? ((rec.note || refC) ? ' ｜ ' : '') + (closedWhy(date) || '这天标了店休') + '，要回她改时间' : ''),
+          (_fit ? ((rec.note || refC) ? ' ｜ ' : '') + '要回她改时间：' + _fitWhy : ''),
     no: rec.no || '', src:'客人自约' });
   return 'new';
 }
@@ -6088,6 +6139,8 @@ function inboxScan(auto){
       if (tag.mv) _bits.push(tag.mv + ' 条改期');
       if (tag.cm) _bits.push(tag.cm + ' 条取消');
       if (tag.lead) _bits.push(tag.lead + ' 条培训咨询');
+      const _fitN = fitWaitList().length;
+      if (_fitN) _bits.push(_fitN + ' 条时间撞了，得回她一句');
       toast(_bits.join('、'));
     }
     if (tag.n || tag.lead || tag.mv || tag.cm){
@@ -6114,6 +6167,51 @@ function inboxScan(auto){
 function inboxNow(){
   if (!inhReady()){ toast('先把收单仓库和令牌填上'); return; }
   toast('正在去收…'); inboxScan(false);
+}
+/* 客人自己约的单，时间撞了要回她一句：店休 / 时间已过 / 两人都有单 */
+function fitWaitList(){
+  return (db.appointments || []).filter(a => a.status === '待服务' && a.fit)
+    .sort((a, b) => (String(a.date) + String(a.time)).localeCompare(String(b.date) + String(b.time)));
+}
+function fitWhen(a){
+  const t = String(a.fitAltTime || '');
+  if (!t) return '';
+  if (a.fitAltDate && a.fitAltDate !== a.date) return String(a.fitAltDate).slice(5) + ' ' + t;
+  return t;
+}
+function fitAccept(id){
+  const a = (db.appointments || []).find(x => x.id === id);
+  if (!a) return;
+  const _d0 = a.date, _t0 = a.time;
+  const _nd = a.fitAltDate || a.date, _nt = String(a.fitAltTime || '');
+  if (!/^\d{4}-\d\d-\d\d$/.test(_nd) || !_nt){ toast('这条没算好新时间，你直接点「改期」吧'); return; }
+  a.date = _nd; a.time = _nt;
+  const _s = hhmm2min(a.time), _n = Number(a.dur) || svcMin(a.service);
+  const _fr = whoFreeAt(a.date, _s, _s + _n, a.id);
+  if (_fr.length) a.staff = _fr[0];
+  a.log = a.log || [];
+  a.log.push({ d: TODAY(), t: '客人自己约的单：从 ' + _d0 + ' ' + _t0 + ' 改到 ' + a.date + ' ' + a.time + '（' + (a.fitWhy || '') + '）' });
+  a.fit = ''; a.fitWhy = ''; a.fitAltDate = ''; a.fitAltTime = '';
+  saveDB(); render(); toast('改到 ' + String(a.date).slice(5) + ' ' + a.time + ' 了');
+}
+function fitKeep(id){
+  const a = (db.appointments || []).find(x => x.id === id);
+  if (!a) return;
+  a.log = a.log || [];
+  a.log.push({ d: TODAY(), t: '照客人写的 ' + a.time + ' 排了（' + (a.fitWhy || '可能挤') + '）' });
+  a.fit = ''; a.fitWhy = ''; a.fitAltDate = ''; a.fitAltTime = '';
+  saveDB(); render(); toast('就按她写的排上了');
+}
+function copyFitAsk(id){
+  const a = (db.appointments || []).find(x => x.id === id);
+  if (!a) return;
+  const nm = a.name || '亲';
+  const alt = a.fitAltTime ? fitWhen(a) : '';
+  let s;
+  if (a.fit === 'closed') s = nm + '，那天店里休息（' + (a.fitWhy || '店休') + '），我怕你白跑一趟。' + (alt ? '给你挪到 ' + alt + ' 行吗？' : '你哪天空，我给你排上。');
+  else if (a.fit === 'past') s = nm + '，你写的那个点我这边已经排上了，怕你来了干等。' + (alt ? '改到 ' + alt + ' 可以吗？' : '你说个点，我马上把位子给你留着。');
+  else s = nm + '，你写的 ' + a.time + ' 我手上正好压着一单，怕你等。' + (alt ? '挪到 ' + alt + ' 行吗？' : '你换个点，我给你留位子。');
+  copyText(s); toast('已复制，发给她');
 }
 function inboxErrBar(){
   if (!inhReady() || !INBOX_ERR || !INBOX_ERR_AT || Date.now() - INBOX_ERR_AT > 24 * 3600 * 1000) return '';
