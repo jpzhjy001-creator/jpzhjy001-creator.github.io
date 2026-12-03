@@ -952,6 +952,31 @@ function viewToday(){
     <div class="hint">点「发确认」会把一句话复制好，到微信粘给她：明天几点、做什么、店在哪。她回「好」就点「记已确认」，谁来谁没回，一眼看得出来。真来不了的，趁今晚还能补上别人的位子。</div>
   </div>` : ''}
 
+  ${(function(){
+    const plan = freeSlotsAhead(7);
+    if (!plan.length) return '';
+    const total = plan.reduce((s, p) => s + p.free, 0);
+    const t = TODAY();
+    return `
+  <div class="h2">未来 7 天还能接 ${total} 单 · 发出去把人填进来</div>
+  <div class="card">
+    ${plan.slice(0, 4).map(p => {
+      const day = p.d === t ? '今天' : (p.d === addDays(t, 1) ? '明天' : '周' + WK[parseD(p.d).getDay()]);
+      return `<div class="item" style="cursor:pointer" onclick="gotoDay('${p.d}')">
+      <div class="av" style="background:#f2f7f4;color:#4f7d63">${p.free}</div>
+      <div class="mid">
+        <div class="n1">${day} ${p.d.slice(5)} · 还能接 ${p.free} 单</div>
+        <div class="n2">空着：${p.hours.slice(0, 4).map(h => Number(h) + '点').join('、')}${p.hours.length > 4 ? ' 等' : ''}</div>
+      </div>
+      <span class="tag ok">去排</span>
+    </div>`;
+    }).join('')}
+    ${plan.length > 4 ? `<div class="hint">后面还有 ${plan.length - 4} 天有空位，去排班页看。</div>` : ''}
+    <button class="btn mini" style="width:100%;margin-top:4px;background:#4f7d63;color:#fff" onclick="copySlotText()">复制一段空位播报</button>
+    <div class="hint">复制的那段直接发朋友圈、发群里：说清哪天几点还有位，比守着空椅子等强。发之前先看一眼，别把已经排满的钟点写进去。</div>
+  </div>`;
+  })()}
+
   ${followLeads.length ? `
   <div class="h2">今天跟这几个 <span class="more" onclick="go('train')">全部线索 ›</span></div>
   <div class="card">
@@ -3589,6 +3614,40 @@ function apptOk(id){
   else { a.confirmed = TODAY(); a.askedAt = a.askedAt || TODAY(); toast('记成已确认了'); }
   saveDB(); render();
 }
+/* ---------- 这周还剩几个位子：把空椅子说出去 ---------- */
+/* 往后 7 天，哪天还开门、没排满、还有整点空着；返回 [{d, free, hours}] */
+function freeSlotsAhead(nDays){
+  const out = [];
+  const t = TODAY();
+  const cap = dayCapNum();
+  for (let i = 0; i < nDays; i++){
+    const d = addDays(t, i);
+    if (isClosed(d)) continue;
+    const live = db.appointments.filter(a => a.date === d && a.status !== '已取消');
+    if (live.length >= cap) continue;
+    const hours = HOURS.filter(h => slotNum(d, h) < 2);
+    if (!hours.length) continue;
+    const free = hours.reduce((s, h) => s + (2 - slotNum(d, h)), 0);
+    out.push({ d: d, free: free, hours: hours });
+  }
+  return out;
+}
+function slotText(){
+  const t = TODAY();
+  const plan = freeSlotsAhead(7);
+  if (!plan.length) return '野田美甲：这周基本排满了，想做的跟我说一声，我给你排到下周。店里在泉州鲤城区灵慈街 51 号。';
+  const segs = plan.slice(0, 5).map(p => {
+    const day = p.d === t ? '今天' : (p.d === addDays(t, 1) ? '明天' : '周' + WK[parseD(p.d).getDay()]);
+    const hs = p.hours.slice(0, 3).map(h => Number(h) + '点').join('、');
+    return day + ' ' + hs + (p.hours.length > 3 ? ' 等' : '');
+  });
+  return '这周店里还有空位：' + segs.join('；') + '。想做的回我一句就行；不方便说话也可以扫码自己挑时间。野田美甲 · 泉州市鲤城区灵慈街 51 号。';
+}
+function copySlotText(){
+  copyText(slotText());
+  toast('已复制，直接发朋友圈或群里');
+}
+
 /* 问了多久还没回：没有时间戳的老单，按「问过一天」算 */
 function askHrs(a){
   if (!a.askedAt) return -1;
