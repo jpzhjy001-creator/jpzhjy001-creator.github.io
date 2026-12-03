@@ -711,6 +711,24 @@ function saveFailBar(){
     </div>
   </div>`;
 }
+/* 云端断了：顶上一根红条。别让人以为今天的单已经存到云上了 */
+function cloudWarnBar(){
+  try {
+    if (!cloudReady()) return '';
+    if (!(CLOUD_STATE && CLOUD_STATE.bad)) return '';
+    const msg = CLOUD_STATE.msg || '没连上云端';
+    const when = CLOUD.lastOk ? ('上次存上：' + new Date(CLOUD.lastOk).toLocaleString('zh-CN')) : '这台手机还一次都没存上过';
+    return `<div class="card" style="background:#fff5f7;border:1px solid #f0b6c6">
+      <div style="font-weight:700;font-size:13.5px;color:#b3254a">账本这阵子没存到云端</div>
+      <div style="font-size:11.5px;line-height:1.8;color:#8a5566;margin-top:4px">${esc(msg)} · ${esc(when)}。云端那份是旧的，换手机拉不回今天的单，先别急着关页面。</div>
+      <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:7px;margin-top:9px">
+        <button class="btn mini" style="width:100%;margin:0;padding:9px 2px;font-size:11.5px" onclick="cloudNow()">再试一次</button>
+        <button class="btn mini ghost" style="width:100%;margin:0;padding:9px 2px;font-size:11.5px" onclick="exportJSON()">先导一份</button>
+        <button class="btn mini ghost" style="width:100%;margin:0;padding:9px 2px;font-size:11.5px" onclick="go('report')">看原因</button>
+      </div>
+    </div>`;
+  } catch(e) { return ''; }
+}
 /* 腾地方：先把每日留底收敛到最近 3 份（最占地方的就是它们），再重存一次 */
 function freeSpace(){
   const before = storeUsed();
@@ -856,7 +874,7 @@ function render(){
   $('#topdate').textContent = (() => { const d = new Date(); return (d.getMonth()+1)+'月'+d.getDate()+'日 周'+WK[d.getDay()]; })();
   const view = { today:viewToday, customers:viewCustomers, bill:viewBill, appts:viewAppts, train:viewTrain, report:viewReport }[ui.tab];
   IN_RENDER = true;
-  $('#app').innerHTML = (ui.tab === 'today' ? (corruptBar() + lostBar() + awayBar() + bakNudgeBar() + inboxBar()) : '') + saveFailBar() + view();
+  $('#app').innerHTML = (ui.tab === 'today' ? (corruptBar() + lostBar() + awayBar() + bakNudgeBar() + inboxBar()) : '') + saveFailBar() + cloudWarnBar() + view();
   IN_RENDER = false;
   $$('.nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === ui.tab));
   if (ui.tab === 'bill') updateBillSum();
@@ -4919,6 +4937,7 @@ function viewReport(){
     </div>
     <button class="btn ghost" style="margin-top:8px" onclick="cloudNow()">现在同步一次</button>
     <button class="btn ghost" style="margin-top:8px" onclick="cloudPullAsk()">从云端拉下来看看</button>
+    ${CLOUD.token ? '<button class="btn ghost" style="margin-top:8px" onclick="cfgLinkCopy()">把这台的配置发给另一台手机</button><div class="hint" style="margin-top:6px">点它复制一段链接，发到另一台手机（只发自己的号，别发群里）。她打开链接、点一下确定，主人/仓库/令牌就自己填好了，不用手打。</div>' : ''}
     ${CLOUD.token ? '<button class="btn ghost" style="margin-top:8px;color:#a8354a" onclick="cloudForget()">这台手机断开云端</button>' : ''}
   </div>
 
@@ -5596,6 +5615,41 @@ let CLOUD = { owner:'', repo:'', branch:'main', path:'data/shop.json', token:'',
   pending:0, fail:0, failAt:0, lastOk:0, expire:'2027-12-02', statusAt:0 };
 try { const c = JSON.parse(localStorage.getItem(CLOUD_KEY) || 'null'); if (c && typeof c === 'object') CLOUD = Object.assign(CLOUD, c); } catch(e){}
 function cloudSaveCfg(o){ CLOUD = Object.assign(CLOUD, o || {}); try { localStorage.setItem(CLOUD_KEY, JSON.stringify(CLOUD)); } catch(e){ toast('这台手机不让存设置'); } }
+/* 一台手机配好，另一台别再手打：把配置压进一段链接，发过去打开就填好 */
+function b64url(str){ return btoa(unescape(encodeURIComponent(str))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,''); }
+function unb64url(s){ s = String(s||'').replace(/-/g,'+').replace(/_/g,'/');
+  while (s.length % 4) s += '='; return decodeURIComponent(escape(atob(s))); }
+function cfgLink(){
+  if (!CLOUD.owner || !CLOUD.repo || !CLOUD.token) return '';
+  const o = { owner:CLOUD.owner, repo:CLOUD.repo, branch:CLOUD.branch || 'main', path:CLOUD.path || 'data/shop.json', token:CLOUD.token,
+    inboxOwner:CLOUD.inboxOwner || '', inboxRepo:CLOUD.inboxRepo || '', inboxBranch:CLOUD.inboxBranch || 'main',
+    inboxDir:CLOUD.inboxDir || '', inboxToken:CLOUD.inboxToken || '' };
+  return location.origin + location.pathname + '#cfg=' + b64url(JSON.stringify(o));
+}
+function cfgLinkCopy(){
+  const u = cfgLink();
+  if (!u) { toast('这台还没配好，先在上面保存一次'); return; }
+  copyText(u);
+  toast('链接已复制。发到另一台手机，她点开就自动填好 —— 别往群里发');
+}
+/* 打开带 #cfg= 的链接：先问一句，确认才写进本机 */
+function cfgFromHash(){
+  try {
+    const m = String(location.hash || '').match(/[#&]cfg=([^&]+)/);
+    if (!m) return false;
+    const o = JSON.parse(unb64url(m[1]));
+    if (!o || !o.owner || !o.repo || !o.token) return false;
+    if (!confirm('这台手机要从链接里导入云端配置？\n只有你自己要用的手机才点确定。')) {
+      history.replaceState(null, '', location.pathname + location.search);
+      return false;
+    }
+    CLOUD = Object.assign(CLOUD, o);
+    localStorage.setItem(CLOUD_KEY, JSON.stringify(CLOUD));
+    history.replaceState(null, '', location.pathname + location.search);
+    return true;
+  } catch(e) { return false; }
+}
+const CFG_IMPORTED = cfgFromHash();
 function cloudReady(){ return !!(CLOUD.owner && CLOUD.repo && CLOUD.token); }
 /* 令牌哪天到期：到期前提前喊，别等真断了才发现 */
 function cloudExpireDays(){
@@ -6036,6 +6090,7 @@ function startApp(){
     window.addEventListener('online', () => { if (cloudReady() && CLOUD.pending) cloudPush(1); });
   }
   render();
+  if (typeof CFG_IMPORTED !== 'undefined' && CFG_IMPORTED) { toast('云端配置已导入，今天会自动存一份'); setTimeout(() => cloudPush(1), 1200); }
   /* 每天第一份自动备份：等页面画完再存，别抢首屏 */
   if (typeof autoBakRun === 'function') setTimeout(autoBakRun, 2200);
   /* 客人自己约的：开门先收一次，之后每 5 分钟看一眼 */
