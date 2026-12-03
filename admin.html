@@ -6027,10 +6027,54 @@ function inboxTake(rec){
     const _nd = String(rec.date || ''), _nt = String(rec.time || '').slice(0, 5);
     if (!/^\d{4}-\d\d-\d\d$/.test(_nd) || !_nt) return 'bad';
     if (_a.date === _nd && _a.time === _nt) return 'dup';
+    /* 她改到的这个点，也得照样判一次：撞店休 / 时间已过 / 两人都满。
+       不然她改到关门那天或两个人都有单的点，店里跟没收到一样。 */
+    const _mvNeed = svcMin(_a.service || '');
+    const _mvS = hhmm2min(_nt);
+    const _n0 = new Date();
+    const _mvNow = _n0.getHours() * 60 + _n0.getMinutes();
+    const _mvToday = _nd === TODAY();
+    const _mvPast = _nd < TODAY() || (_mvToday && _mvS + _mvNeed <= _mvNow);
+    const _mvClosed = isClosed(_nd);
+    const _mvFree = whoFreeAt(_nd, _mvS, _mvS + _mvNeed, _a.id);
+    let _mvFit = '', _mvWhy = '', _mvAltD = _nd, _mvAltT = '';
+    if (_mvClosed){
+      _mvFit = 'closed'; _mvWhy = closedWhy(_nd) || '这天标了店休';
+      let _dd = _nd;
+      for (let i = 0; i < 14; i++){ _dd = addDays(_nd, i); if (!isClosed(_dd)) break; }
+      _mvAltD = _dd; _mvAltT = _nt;
+    } else if (_mvPast){
+      _mvFit = 'past'; _mvWhy = '她改到的这个点已经过了';
+      if (_mvToday){
+        const _t3 = nextFreeFor(_a.staff || staffList()[0], _nd, Math.max(_mvNow, 600), _mvNeed, _a.id);
+        if (_t3 + _mvNeed <= 21 * 60){ _mvAltD = _nd; _mvAltT = min2hhmm(_t3); }
+        else { _mvAltD = addDays(_nd, 1); _mvAltT = '10:00'; }
+      } else {
+        _mvAltD = TODAY();
+        _mvAltT = min2hhmm(nextFreeFor(_a.staff || staffList()[0], TODAY(), Math.max(_mvNow, 600), _mvNeed, _a.id));
+      }
+    } else if (!_mvFree.length){
+      _mvFit = 'full'; _mvWhy = '她改到的这个点两个人手上都有单';
+      const _who = staffList().slice().sort((x, y) =>
+        nextFreeFor(x, _nd, _mvS, _mvNeed, _a.id) - nextFreeFor(y, _nd, _mvS, _mvNeed, _a.id))[0];
+      _mvAltD = _nd; _mvAltT = min2hhmm(nextFreeFor(_who, _nd, _mvS, _mvNeed, _a.id));
+    }
+    /* 原来那位这个点有单、另一个人空着，就顺手换人，别硬塞 */
+    if (_mvFree.length && _a.staff && _mvFree.indexOf(_a.staff) < 0) _a.staff = _mvFree[0];
+    if (!_mvFree.length && !_a.staff) _a.staff = staffList()[0];
     _a.prevDate = _a.date;
     _a.moved = true;
     _a.date = _nd;
     _a.time = _nt;
+    if (_mvFit){
+      _a.fit = _mvFit; _a.fitWhy = _mvWhy; _a.fitAltDate = _mvAltD; _a.fitAltTime = _mvAltT;
+      if (String(_a.note || '').indexOf('要回她改时间') < 0){
+        _a.note = (_a.note || '') + (_a.note ? ' ｜ ' : '') + '要回她改时间：' + _mvWhy;
+      }
+    } else {
+      delete _a.fit; delete _a.fitWhy; delete _a.fitAltDate; delete _a.fitAltTime;
+      _a.note = String(_a.note || '').replace(/\s*｜?\s*要回她改时间：[^｜]*/g, '').trim();
+    }
     _a.log.push({ d: TODAY(), t: '客人自己改到 ' + _nd + ' ' + _nt });
     return 'move';
   }
@@ -6209,6 +6253,10 @@ function fitWhen(a){
   if (a.fitAltDate && a.fitAltDate !== a.date) return String(a.fitAltDate).slice(5) + ' ' + t;
   return t;
 }
+function clearFitNote(a){
+  if (!a) return;
+  a.note = String(a.note || '').replace(/\s*｜?\s*要回她改时间：[^｜]*/g, '').trim();
+}
 function fitAccept(id){
   const a = (db.appointments || []).find(x => x.id === id);
   if (!a) return;
@@ -6221,7 +6269,7 @@ function fitAccept(id){
   if (_fr.length) a.staff = _fr[0];
   a.log = a.log || [];
   a.log.push({ d: TODAY(), t: '客人自己约的单：从 ' + _d0 + ' ' + _t0 + ' 改到 ' + a.date + ' ' + a.time + '（' + (a.fitWhy || '') + '）' });
-  a.fit = ''; a.fitWhy = ''; a.fitAltDate = ''; a.fitAltTime = '';
+  a.fit = ''; a.fitWhy = ''; a.fitAltDate = ''; a.fitAltTime = ''; clearFitNote(a);
   saveDB(); render(); toast('改到 ' + String(a.date).slice(5) + ' ' + a.time + ' 了');
 }
 function fitKeep(id){
@@ -6229,7 +6277,7 @@ function fitKeep(id){
   if (!a) return;
   a.log = a.log || [];
   a.log.push({ d: TODAY(), t: '照客人写的 ' + a.time + ' 排了（' + (a.fitWhy || '可能挤') + '）' });
-  a.fit = ''; a.fitWhy = ''; a.fitAltDate = ''; a.fitAltTime = '';
+  a.fit = ''; a.fitWhy = ''; a.fitAltDate = ''; a.fitAltTime = ''; clearFitNote(a);
   saveDB(); render(); toast('就按她写的排上了');
 }
 function copyFitAsk(id){
