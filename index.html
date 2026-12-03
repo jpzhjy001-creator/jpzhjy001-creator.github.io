@@ -897,34 +897,25 @@ var SERVICES = ['单色甲（含建构）¥118','猫眼单色 ¥138','简单款�
   '足部单色 ¥138','足部猫眼 ¥158','足部款式 ¥168起','足部甲片延长 ¥100','足部精修 ¥88',
   '卸本甲 ¥20','卸甲片 ¥30','残甲修补 ¥10/指','施华洛世奇钻 ¥5起/颗','Lz合金饰品 ¥10起/个'];
 var picked = { service:'单色甲（含建构）¥118', date:'', time:'' };
-/* ===== 客人自己约的，直接交到店里 =====
-   配置不写在这份文件里：站点根目录放一个 data/inbox.json，
-   内容 {"owner":"仓库主人","repo":"收单仓库","branch":"main","dir":"inbox","token":"只给这个仓库写权限的令牌"}。
-   没有这个文件、或者没网，就退回原来那句「把这句话发给店主」。 */
-var INBOX = { owner:'', repo:'', branch:'main', dir:'inbox', token:'' };
-function inboxReady(){ return !!(INBOX.owner && INBOX.repo && INBOX.token); }
+/* ===== 客人自己约的，直接交到店里（全自动） =====
+   走 Google 云端中转：钥匙只存在云端脚本里，这个页面里没有任何令牌，
+   谁都能看这份源码，也拿不到后台。中转地址也可以在站点 data/inbox.json
+   里用 {"relay":"..."} 覆盖。没有网络时退回「把这句话发给店主」。 */
+var RELAY = 'https://script.google.com/macros/s/AKfycbxh4Qf88aKiIKnkovEF011fSrmgBHd8bpbMGh17_2Dv7R95GxXCI0LHrc_nBBfmyw/exec';
+function inboxReady(){ return !!RELAY; }
 (function(){
   if (typeof fetch !== 'function') return;
   fetch('data/inbox.json?t=' + (new Date()).getTime(), { cache:'no-store' })
     .then(function(r){ return r.ok ? r.json() : null; })
-    .then(function(j){ if (j && j.owner && j.repo && j.token) INBOX = j; })
+    .then(function(j){ if (j && j.relay) RELAY = String(j.relay); })
     .catch(function(){});
 })();
 function b64u(str){ return btoa(unescape(encodeURIComponent(str))); }
 function inboxSend(rec){
   if (!inboxReady()) return Promise.resolve(false);
-  var dir = String(INBOX.dir || 'inbox').replace(/^\/+|\/+$/g, '') || 'inbox';
-  var path = dir + '/' + rec.no + '.json';
-  var url = 'https://api.github.com/repos/' + encodeURIComponent(INBOX.owner) + '/'
-    + encodeURIComponent(INBOX.repo) + '/contents/'
-    + path.split('/').map(encodeURIComponent).join('/');
-  var body = { message: (rec.kind === 'lead' ? '咨询 ' : '预约 ') + rec.no,
-               content: b64u(JSON.stringify(rec)), branch: INBOX.branch || 'main' };
-  return fetch(url, { method:'PUT',
-      headers: { 'Authorization': 'Bearer ' + INBOX.token,
-                 'Accept': 'application/vnd.github+json',
-                 'Content-Type': 'application/json' },
-      body: JSON.stringify(body) })
+  return fetch(RELAY, { method:'POST',
+      headers: { 'Content-Type':'text/plain;charset=utf-8' },
+      body: JSON.stringify(rec) })
     .then(function(r){ return !!r.ok; })
     .catch(function(){ return false; });
 }
