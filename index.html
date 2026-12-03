@@ -923,13 +923,42 @@ function inboxReady(){ return !!RELAY; }
     .catch(function(){});
 })();
 function b64u(str){ return btoa(unescape(encodeURIComponent(str))); }
+var SEND_REC = null, SEND_FAIL = false;
 function inboxSend(rec){
   if (!inboxReady()) return Promise.resolve(false);
-  return fetch(RELAY, { method:'POST',
-      headers: { 'Content-Type':'text/plain;charset=utf-8' },
-      body: JSON.stringify(rec) })
-    .then(function(r){ return !!r.ok; })
-    .catch(function(){ return false; });
+  /* 通道不顺时别让客人干等：12 秒没回就当没发出去，让她走「发给她」那条路 */
+  var ctl = (typeof AbortController === 'function') ? new AbortController() : null;
+  var tm = ctl ? setTimeout(function(){ try { ctl.abort(); } catch(e){} }, 12000) : null;
+  var opts = { method:'POST', headers: { 'Content-Type':'text/plain;charset=utf-8' },
+      body: JSON.stringify(rec) };
+  if (ctl) opts.signal = ctl.signal;
+  return fetch(RELAY, opts)
+    .then(function(r){ if (tm) clearTimeout(tm); return !!r.ok; })
+    .catch(function(){ if (tm) clearTimeout(tm); return false; });
+}
+function retrySend(){
+  if (!SEND_REC) return;
+  toast('再发一次…');
+  var t = $('popTitle'), b = $('popSub');
+  if (t) t.textContent = '正在交给店里…';
+  inboxSend(SEND_REC).then(function(ok){
+    if (ok){
+      SEND_FAIL = false;
+      /* 补上这一笔：原来只改文案，她手机上就没记下这单，回不到「改时间/不来了」 */
+      mineSave({ no: SEND_REC.no, name: SEND_REC.name, phone: SEND_REC.phone,
+                 date: SEND_REC.date, time: SEND_REC.time, service: SEND_REC.service });
+      MOVE_NO = '';
+      mvFace(false);
+      var c = $('popCode'); if (c) c.textContent = '预约号 ' + SEND_REC.no + ' · 到店报这个';
+      if (t) t.textContent = '店里已经收到了';
+      if (b) b.textContent = '到店报预约号就行；想改时间，把下面这句发给店主也可以';
+      paintExtra('book');
+      toast('店里收到了');
+    } else {
+      if (t) t.textContent = '还是没发出去';
+      if (b) b.textContent = '那就把下面这句话发给她，一样能约上';
+    }
+  });
 }
 var REF = (function(){
   var m = (location.hash || '').match(/ref=([^&]*)/);
@@ -1175,6 +1204,7 @@ function submitBook(){
                 time:picked.time, service:svc, note:note, ref:REFN || '',
                 at:(new Date()).getTime() };
     if (_mv) _rec.act = 'move';
+    SEND_REC = _rec; SEND_FAIL = false;
     $('popTitle').textContent = '正在交给店里…';
     $('popSub').textContent = '这条会直接进店里的预约本，不用再发微信';
     inboxSend(_rec).then(function(ok){
@@ -1187,8 +1217,10 @@ function submitBook(){
         $('popTitle').textContent = (_mv ? '时间改好了' : '店里已经收到了');
         $('popSub').textContent = '到店报预约号就行；想改时间，把下面这句发给店主也可以';
       } else {
+        SEND_FAIL = true;
         $('popTitle').textContent = '没发出去，把这句话发给店主也一样';
         $('popSub').textContent = '网络不太顺，点下面按钮发给她，效果一样';
+        paintExtra('book');
       }
     });
   }
@@ -1199,6 +1231,13 @@ function paintExtra(kind){
   if (!box) return;
   var h = '';
   if (kind === 'book' && LAST){
+    if (SEND_FAIL){
+      h += '<div style="text-align:left;background:#fff8ee;border:1px solid #f2dfc4;border-radius:12px;padding:12px 13px;margin:10px 0 4px;font-size:12px;line-height:1.9;color:#8a6a45">'
+        + '<b style="color:#9a6524">这条还没递到店里</b><br>'
+        + '网这会儿不太顺。点下面按钮再发一次；实在不行，把上面那句话发她微信，一样能约上。'
+        + '</div>';
+      h += '<button class="btn" style="margin-top:8px;background:linear-gradient(135deg,#f0c88a,#dfa965);box-shadow:0 12px 24px -14px rgba(170,120,50,.9)" onclick="retrySend()">再发一次</button>';
+    }
     h += '<div style="text-align:left;background:#fdf6f8;border:1px solid #f7e3ea;border-radius:12px;padding:12px 13px;margin:10px 0 4px;font-size:12px;line-height:1.95;color:#7a5b66">'
       + '<b style="color:#b5566f">到店须知（看完就不用再问了）</b><br>'
       + '📍 泉州鲤城区灵慈街 51 号 · 10:00–21:00<br>'
