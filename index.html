@@ -766,7 +766,8 @@ body{ padding-bottom:calc(var(--kb,0px) + 8px) }
     <input class="inp" id="f_phone" type="tel" placeholder="手机号（必填，方便确认）" autocomplete="tel">
     <input class="inp" id="f_note" placeholder="想做的颜色 / 款式，或特别说明（选填）">
 
-    <button class="btn" onclick="submitBook()">发送预约</button>
+    <div id="mvTip" style="display:none;margin:2px 0 10px;padding:9px 12px;border-radius:10px;background:#fdf1f3;border:1px solid #f3ccd4;color:#b5566f;font-size:12.5px;line-height:1.6">正在改第 <b id="mvNo">—</b> 单，选好新的日期和时间，点下面的「确认改期」。</div>
+    <button class="btn" id="btnBook" onclick="submitBook()">发送预约</button>
   </div>
 
   <div class="sec">
@@ -1180,6 +1181,7 @@ function submitBook(){
       if (ok){
         mineSave({ no:_no, name:name, phone:phone, date:picked.date, time:picked.time, service:svc });
         MOVE_NO = '';
+        mvFace(false);
         $('popCode').textContent = '预约号 ' + _no + ' · 到店报这个';
         $('popIc').textContent = '✓';
         $('popTitle').textContent = (_mv ? '时间改好了' : '店里已经收到了');
@@ -1351,13 +1353,20 @@ function paintMine(){
     + '<br><span style="font-size:12px;color:#9a8790">预约号 ' + MY.no + ' · 到店报这个</span>';
   w.style.display = 'block';
 }
+function mvFace(on){
+  var b = $('btnBook'), t = $('mvTip'), n = $('mvNo');
+  if (b) b.textContent = on ? '确认改期' : '发送预约';
+  if (t) t.style.display = on ? 'block' : 'none';
+  if (on && n) n.textContent = MOVE_NO || '—';
+}
 function moveMine(){
   if (!MY || !MY.no) return;
   MOVE_NO = MY.no;
   closePop();
-  toast('选新的日期和时间，再点「提交预约」');
+  mvFace(true);
+  toast('选好新时间，点「确认改期」就告诉店里了');
   var b = $('book');
-  if (b && b.scrollIntoView) b.scrollIntoView({ behavior:'smooth' });
+  if (b && b.scrollIntoView) b.scrollIntoView({ behavior:'smooth', block:'start' });
 }
 function cancelMine(){
   if (!MY || !MY.no) return;
