@@ -5049,7 +5049,17 @@ function ghHead(){ return { 'Authorization':'Bearer ' + CLOUD.token, 'Accept':'a
 function cloudPull(){
   return fetch(ghUrl() + '?ref=' + encodeURIComponent(CLOUD.branch || 'main') + '&t=' + Date.now(), { headers: ghHead(), cache:'no-store' })
     .then(r => {
-      if (r.status === 404) return { obj:null, sha:null, at:0 };
+      if (r.status === 404) {
+        /* 404 有两种：仓库在、只是还没这份账本（正常，头一次同步）；
+           或者仓库名写错/令牌进不去（这才是真问题，必须喊出来）。
+           所以再问一句仓库本人在不在，别把「仓库都进不去」当成「云端还空」。 */
+        return fetch('https://api.github.com/repos/' + encodeURIComponent(CLOUD.owner) + '/' + encodeURIComponent(CLOUD.repo),
+            { headers: ghHead(), cache:'no-store' })
+          .then(rr => {
+            if (rr.ok) return { obj:null, sha:null, at:0 };
+            const er = new Error('读取失败 ' + rr.status); er.status = rr.status; throw er;
+          });
+      }
       if (!r.ok) { const er = new Error('读取失败 ' + r.status); er.status = r.status; throw er; }
       return r.json().then(j => {
         let obj = null, at = 0, dev = '';
