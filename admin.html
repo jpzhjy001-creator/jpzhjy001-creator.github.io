@@ -3352,11 +3352,53 @@ function statusPush(){
     })
     .catch(() => false);
 }
+/* 未来几周里，某个星期几都是哪几天（从明天算起） */
+function futureDowDates(w, weeks){
+  weeks = weeks || 8;
+  const out = [], t = parseD(TODAY());
+  for (let i = 1; i <= weeks * 7; i++){
+    const x = new Date(t.getTime()); x.setDate(x.getDate() + i);
+    if (x.getDay() === Number(w)) out.push(dstr(x));
+  }
+  return out;
+}
 function toggleWeekOff(w){
   const a = weekOffArr(), i = a.indexOf(w);
-  if (i >= 0){ a.splice(i, 1); toast('以后每周' + WK[w] + ' 都开门'); }
-  else { a.push(w); toast('以后每周' + WK[w] + ' 固定休，排班和预约都会算上'); }
-  saveDB(); render();
+  if (i >= 0){
+    /* 取消固定休：先把「因为这些天休、单被挪走」的日子找出来，一次性问要不要挪回 */
+    a.splice(i, 1);
+    saveDB();
+    const back = futureDowDates(w).filter(d => !isClosed(d) && pullBackList(d).length);
+    if (back.length && confirm('每周' + WK[w] + ' 改回开门了。'
+      + String.fromCharCode(10) + back.map(d => d.slice(5) + ' 当初被挪走 ' + pullBackList(d).length + ' 单').join('；')
+      + String.fromCharCode(10, 10) + '现在就挪回原来的日子吗？')){
+      let days = 0, n = 0;
+      back.forEach(d => { const r = pullBackTo(d, true); if (r && r.n){ days++; n += r.n; } });
+      toast('以后每周' + WK[w] + ' 都开门' + (n ? '，' + n + ' 单已挪回 ' + days + ' 天' : ''));
+      render(); statusPush(); return;
+    }
+    toast('以后每周' + WK[w] + ' 都开门');
+    render(); statusPush(); return;
+  }
+  /* 设固定休：先看未来这几周已经排了多少单，让老板知道要回几个客人 */
+  const busy = futureDowDates(w).map(d => ({ d: d, n: closedDayList(d).length })).filter(x => x.n);
+  a.push(w); saveDB();
+  if (!busy.length){
+    toast('以后每周' + WK[w] + ' 固定休，排班和预约都会算上');
+  } else {
+    const total = busy.reduce((s, x) => s + x.n, 0);
+    if (confirm('以后每周' + WK[w] + ' 固定休。可是这几个' + WK[w] + '已经排了单：'
+      + String.fromCharCode(10) + busy.map(x => x.d.slice(5) + '　' + x.n + ' 单').join(String.fromCharCode(10))
+      + String.fromCharCode(10, 10) + '点确定＝设休，并把这 ' + total + ' 单一起挪到最近有空的日子；'
+      + String.fromCharCode(10) + '点取消＝先只设休，单原样留着（到那天会红字提醒你要回客人）。')){
+      let okN = 0, noN = 0;
+      busy.forEach(x => { const r = pushClosedDay(x.d, true); okN += r.ok; noN += r.no; });
+      toast('每周' + WK[w] + ' 固定休；挪走 ' + okN + ' 单' + (noN ? '，' + noN + ' 单没空位要手动改' : ''));
+    } else {
+      toast('每周' + WK[w] + ' 固定休，已有 ' + total + ' 单还排在那几天');
+    }
+  }
+  render();
   statusPush();   /* 客人页也跟着改，客人约不到关门那天 */
 }
 function isClosed(d){
@@ -3422,10 +3464,10 @@ function pullBackList(d){
   return db.appointments.filter(a => a.status !== '已取消' && a.date !== d
     && a.prevDate && String(a.prevDate).slice(0, 5) === k);
 }
-function pullBackTo(d){
-  if (isClosed(d)) return false;
+function pullBackTo(d, silent){
+  if (isClosed(d)) return { n: 0 };
   const list = pullBackList(d);
-  if (!list.length) return false;
+  if (!list.length) return { n: 0 };
   const hh = a => String(a.time || '').slice(0, 2);
   /* 一个钟点两个工位：要一单接一单地占位，不能先把整批算完再改，否则三单同一个钟点会全挤回去 */
   const bak = list.map(a => ({ a: a, date: a.date, prev: a.prevDate, moved: a.moved, status: a.status, log: (a.log || []).length }));
@@ -3440,16 +3482,16 @@ function pullBackTo(d){
   });
   if (!done.length){
     bak.forEach(b => { b.a.date = b.date; });
-    toast(d.slice(5) + ' 重新开门了，但那个钟点两个工位都排满了，' + no.length + ' 单挪不回来');
-    return false;
+    if (!silent) toast(d.slice(5) + ' 重新开门了，但那个钟点两个工位都排满了，' + no.length + ' 单挪不回来');
+    return { n: 0 };
   }
   const txt = done.map(x => (x.a.time || '') + ' ' + x.a.name + '（现在 ' + x.from.slice(5) + '）').join(String.fromCharCode(10));
-  if (!confirm(d.slice(5) + ' 重新开门了。之前从这天挪走的 ' + done.length + ' 单，要不要挪回来？'
+  if (!silent && !confirm(d.slice(5) + ' 重新开门了。之前从这天挪走的 ' + done.length + ' 单，要不要挪回来？'
     + String.fromCharCode(10) + txt
     + (no.length ? String.fromCharCode(10, 10) + '另有 ' + no.length + ' 单那个钟点已经排了人，留在原处。' : '')
     + String.fromCharCode(10, 10) + '挪回来记得再发消息告诉她。')){
     bak.forEach(b => { b.a.date = b.date; });
-    return false;
+    return { n: 0 };
   }
   done.forEach(x => {
     const a = x.a;
@@ -3459,8 +3501,8 @@ function pullBackTo(d){
     if (a.status === '未到店') a.status = '待服务';
   });
   saveDB();
-  toast('挪回 ' + done.length + ' 单到 ' + d.slice(5) + (no.length ? '，' + no.length + ' 单留在原处' : ''));
-  return true;
+  if (!silent) toast('挪回 ' + done.length + ' 单到 ' + d.slice(5) + (no.length ? '，' + no.length + ' 单留在原处' : ''));
+  return { n: done.length, no: no.length };
 }
 function moveApptNext(id){
   const a = db.appointments.find(x => x.id === id);
@@ -3479,9 +3521,9 @@ function moveApptNext(id){
   saveDB(); render();
   toast('挪到 ' + nd.slice(5) + ' ' + (a.time || ''));
 }
-function pushClosedDay(d){
+function pushClosedDay(d, silent){
   const list = closedDayList(d);
-  if (!list.length){ toast('这天本来就没有单'); return; }
+  if (!list.length){ if (!silent) toast('这天本来就没有单'); return { ok:0, no:0 }; }
   /* 改一单就落一单，下一单再算空位：否则同一个钟点的三个人会挤到同一个日子 */
   const bak = list.map(a => ({ a: a, date: a.date, prev: a.prevDate, moved: a.moved, status: a.status, log: (a.log || []).length }));
   const yes = [], no = [];
@@ -3491,13 +3533,17 @@ function pushClosedDay(d){
     yes.push({ a: a, nd: nd, from: from });
     a.date = nd;
   });
-  if (!yes.length){ bak.forEach(b => { b.a.date = b.date; }); alert('往后两周都排不下，只能一单一单手动改。'); return; }
+  if (!yes.length){
+    bak.forEach(b => { b.a.date = b.date; });
+    if (!silent) alert('往后两周都排不下，只能一单一单手动改。');
+    return { ok:0, no:no.length };
+  }
   const txt = yes.map(p => (p.a.time || '') + ' ' + p.a.name + ' → ' + p.nd.slice(5)).join(String.fromCharCode(10));
-  if (!confirm('把 ' + d.slice(5) + ' 这 ' + yes.length + ' 单挪到：' + String.fromCharCode(10) + txt
+  if (!silent && !confirm('把 ' + d.slice(5) + ' 这 ' + yes.length + ' 单挪到：' + String.fromCharCode(10) + txt
     + (no.length ? String.fromCharCode(10, 10) + '还有 ' + no.length + ' 单找不到空位，得手动改。' : '')
     + String.fromCharCode(10, 10) + '挪完要自己发消息告诉客人。')){
     bak.forEach(b => { b.a.date = b.date; });
-    return;
+    return { ok:0, no:no.length };
   }
   yes.forEach(p => {
     const a = p.a;
@@ -3508,7 +3554,8 @@ function pushClosedDay(d){
     if (a.status === '未到店') a.status = '待服务';
   });
   saveDB(); render();
-  toast('挪走 ' + yes.length + ' 单' + (no.length ? '，还有 ' + no.length + ' 单要自己改' : ''));
+  if (!silent) toast('挪走 ' + yes.length + ' 单' + (no.length ? '，还有 ' + no.length + ' 单要自己改' : ''));
+  return { ok: yes.length, no: no.length };
 }
 /* 一天的时段表：10 点到 20 点，每格看这一个小时开始的单，两个工位满没满 */
 const HOURS = (function(){ const a = []; for (let h = 10; h <= 20; h++) a.push(String(h).padStart(2,'0')); return a; })();
@@ -4923,6 +4970,7 @@ function viewReport(){
       ${[1,2,3,4,5,6,0].map(w => `<span onclick="toggleWeekOff(${w})" style="cursor:pointer;font-size:12.5px;padding:6px 11px;border-radius:9px;border:1px solid ${weekOffArr().indexOf(w) >= 0 ? '#b5566f' : '#f0e0e6'};color:${weekOffArr().indexOf(w) >= 0 ? '#fff' : '#8a7f85'};background:${weekOffArr().indexOf(w) >= 0 ? '#b5566f' : '#fff'}">周${WK[w]}</span>`).join('')}
     </div>
     <div class="hint">${weekOffArr().length ? '现在固定休：每周' + weekOffArr().slice().sort((a,b) => (a || 7) - (b || 7)).map(w => WK[w]).join('、') + '。排班、能接几单、预约撞上都会按这个算。偶尔那天要开门，去那天的格子上点一下「专门开门」。' : '没勾就是不固定休，靠每天格子上那一下手动标。'}</div>
+    <div class="hint">勾上的时候，系统会先数一遍这几个星期几已经排了多少单，问你要不要一起挪开；取消勾的时候，也会问要不要把当初挪走的单挪回原日子。</div>
   </div>
 
   <div class="h2">开错了单怎么办</div>
