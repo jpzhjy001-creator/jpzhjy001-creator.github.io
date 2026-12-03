@@ -6098,6 +6098,16 @@ function startApp(){
     setTimeout(() => { inboxScan(true); }, 2500);
     if (!window.__inboxTimer) window.__inboxTimer = setInterval(() => { if (inhReady()) inboxScan(true); }, 5 * 60 * 1000);
   }
+  /* 手机切回这个页面、或在电脑上点回来时，立刻去收一次（后台被系统挂起时定时器不跑） */
+  if (typeof inboxScan === 'function' && !window.__inboxVis){
+    window.__inboxVis = true;
+    document.addEventListener('visibilitychange', function(){
+      if (!document.hidden && inhReady()) inboxScan(true);
+    });
+    window.addEventListener('focus', function(){
+      if (inhReady()) inboxScan(true);
+    });
+  }
 }
 if (gateOK()) startApp(); else showLock();
 </script>
