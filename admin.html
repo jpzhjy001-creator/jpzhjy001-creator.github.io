@@ -6107,7 +6107,7 @@ function inboxScan(auto){
   }).catch(e => {
     INBOX_ERR = (e && e.message ? e.message : '网络不通'); INBOX_ERR_AT = Date.now();
     INBOX_STATE = { at:0, n:0, lead:0, msg:'收单失败：' + INBOX_ERR };
-    if (ui && ui.tab === 'report') render();
+    if (ui) render();
     return { n:0, lead:0 };
   }).then(x => { __inboxBusy = false; return x; });
 }
