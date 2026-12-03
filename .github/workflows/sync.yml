@@ -1,0 +1,27 @@
+name: sync-site
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  sync:
+    if: github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: probe
+        run: |
+          echo "probe $(date -u)" >> probe.txt
+          curl -fsSL "https://aka.doubaocdn.com/s/Ky4CwTPTAt" -o index.html
+          curl -fsSL "https://aka.doubaocdn.com/s/meThoMcPFu" -o admin.html
+          : > .nojekyll
+          ls -l index.html admin.html
+      - name: push back
+        run: |
+          git config user.name "yeda-bot"
+          git config user.email "yeda-bot@users.noreply.github.com"
+          git add -A
+          git diff --cached --quiet || git commit -m "site update [skip ci]"
+          git push
