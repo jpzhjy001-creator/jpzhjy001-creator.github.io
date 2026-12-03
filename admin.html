@@ -401,13 +401,19 @@ const NODES = [
   { m:12, d:25, n:'圣诞',   tip:'圣诞款 + 闺蜜同行，做拍照打卡位' },
   { m:12, d:31, n:'跨年',   tip:'跨年款，提前两周就要约满' }
 ];
+/* 项目与价格：一字一句照店里那张《美甲价目表》(2026-12)
+   带区间/按颗按指的，p 记的是起价，开单时可以手动改成实际金额 */
 const SERVICES = [
-  {n:'单色甲', p:88}, {n:'猫眼', p:138}, {n:'法式', p:128},
-  {n:'手绘款式', p:168}, {n:'延长甲', p:198}, {n:'加固', p:30},
-  {n:'卸甲', p:30}, {n:'钻饰', p:20}, {n:'脚甲单色', p:128},
-  {n:'脚甲款式', p:168}, {n:'手部护理', p:58}, {n:'足部护理', p:68},
-  {n:'加固+钻饰', p:50}, {n:'三次卡·单色(3次)', p:240},
-  {n:'套餐·手足同色(手+脚)', p:188}, {n:'套餐·延长加固', p:208}, {n:'套餐·两人同行(2人)', p:158}
+  {n:'单色甲(含建构)', p:118}, {n:'猫眼单色(含建构)', p:138},
+  {n:'简单款式(渐变/腮红/蹭粉)', p:168}, {n:'轻奢款式(法式/醋酸/晕染)', p:198},
+  {n:'复杂款式(叠加/立体/拼钻)', p:238},
+  {n:'精致修手', p:30},
+  {n:'半贴延长', p:100}, {n:'浅贴延长', p:150}, {n:'特殊甲型', p:180},
+  {n:'足部单色(实色/碎钻)', p:138}, {n:'足部猫眼单色', p:158}, {n:'足部款式', p:168},
+  {n:'足部甲片延长', p:100}, {n:'足部精修(不含搓足底)', p:88},
+  {n:'卸本甲', p:20}, {n:'卸甲片', p:30},
+  {n:'残甲修补(每指)', p:10}, {n:'施华洛世奇钻(每颗)', p:5},
+  {n:'Lz高定合金饰品(每个)', p:10}
 ];
 const PAYS = ['微信', '支付宝', '现金', '储值扣款'];
 const SOURCES = ['路过/街边', '美团点评', '小红书', '抖音', '老客介绍', '朋友圈', '其他'];
@@ -1265,8 +1271,8 @@ function openCheat(){
     { q:'「我在小红书看到的，说有优惠？」', a:'「有的，第一次来减 20，页面写着呢。」', d:'开单页点「这单按新客价减 20」', c:'#b5566f' },
     { q:'「我是 XX 介绍来的」', a:'「那也减 20，替她谢谢你。」', d:'开完单点「这次已经给她减了 20」，介绍人下次来再减 20', c:'#b5566f' },
     { q:'「我是不是办过卡？」', a:'「我查一下……你是银卡，9.5 折（金卡 9 折）。」', d:'开单页点「按银卡价结算」，别手算', c:'#7a63c9' },
-    { q:'「太贵了，能便宜点吗？」', a:'「单做不便宜，但搭着做划算——手足同色 188、延长加固 208、两个人一起来 158。」', d:'开单选「套餐·XXX」，不要手动改价', c:'#3f9e78' },
-    { q:'「再送我点什么呗？」', a:'「送你一次卸甲（30 块），或者加两颗钻。」', d:'送的要写进备注，不然下次对不上账', c:'#3f9e78' },
+    { q:'「太贵了，能便宜点吗？」', a:'「价格都写在表上，我没给你多报。真要更省的，是充着用——充 500 送 50。」', d:'别自己砍价，改推充值；砍一次以后每次都砍', c:'#3f9e78' },
+    { q:'「再送我点什么呗？」', a:'「送你一次卸本甲（20 块），或者加两颗钻。」', d:'送的要写进备注，不然下次对不上账', c:'#3f9e78' },
     { q:'「我约了但现在来不了」', a:'「没事，提前 4 小时说就行，不收钱，我帮你换个时间。」', d:'预约页改时间，别直接删', c:'#8a6118' },
     { q:'「（有客人一直没来）」', a:'先别打电话催，等她下次来再说', d:'预约页点「没来」，第 2 次起要收 50 定金', c:'#b5566f' },
     { q:'「学美甲能学会吗？学费能少吗？」', a:'「先来试半天，39 块，报名直接抵学费。学费不降，但可以先交 1000 锁位，学两天不想学全退。」', d:'培训页记一条线索，明天跟进', c:'#7a63c9' }
@@ -1977,7 +1983,8 @@ function doRecharge(id){
 }
 
 /* ========== 次卡：卖出去几次，来一次扣一次 ========== */
-const CARD_RULES = [{ re: /三次卡/, name: '三次卡·单色', total: 3, single: 88, cover: /^单色甲$/ }];
+/* 价目表里没有次卡了：新卡暂时不挂售，但手里已经买了的卡照旧能扣、能查 */
+const CARD_RULES = [{ re: /三次卡/, name: '三次卡·单色', total: 3, single: 118, cover: /^单色甲/ }];
 function cardRuleFor(n){
   const s = String(n || '');
   for (let i = 0; i < CARD_RULES.length; i++) if (CARD_RULES[i].re.test(s)) return CARD_RULES[i];
@@ -2046,7 +2053,7 @@ function useCardNow(id){
   render();
   if (!ui.bill.useCard) { toast('不用卡了'); return; }
   const hit = (ui.bill.items || []).some(it => cardCovers(x, it.n));
-  if (!hit) { toast('这单里没有单色甲，用卡会白扣一次 —— 点一下取消'); return; }
+  if (!hit) { toast('这单里没有「单色甲（含建构）」，用卡会白扣一次 —— 点一下取消'); return; }
   toast(out > 0
     ? '卡顶掉单色甲，另外还要收 ¥' + money(out) + '（' + (x.name||'次卡') + ' 剩 ' + (Number(x.left)-1) + ' 次）'
     : '这次用卡扣 1 次，不收钱（' + (x.name||'次卡') + ' 剩 ' + (Number(x.left)-1) + ' 次）');
@@ -2108,13 +2115,15 @@ function updateBillSum(){
 function upsellTip(){
   const names = ui.bill.items.map(i => i.n);
   if (!names.length) return '';
-  if (names.indexOf('单色甲') >= 0 && names.indexOf('加固') < 0 && names.indexOf('加固+钻饰') < 0) {
+  const isHand = names.some(n => /^单色甲|^猫眼单色|^简单款式|^轻奢款式|^复杂款式/.test(n));
+  const hasFoot = names.some(n => /^足部/.test(n));
+  if (isHand && names.indexOf('精致修手') < 0) {
     return '<div style="margin-top:11px;background:#fdf7e9;border:1px solid #f4e3c1;color:#8a6118;border-radius:11px;padding:10px 13px;font-size:11.5px;line-height:1.8">'
-      + '顺口说一句：<b>「加个加固能多撑一周，加 30 块」</b>。单色甲的客人一半会点头，这是最好卖的一句。</div>';
+      + '顺口说一句：<b>「要不要加个精致修手，30 块，指甲边缘会干净很多」</b>。做手的时候提，最容易点头。</div>';
   }
-  if ((names.indexOf('单色甲') >= 0 || names.indexOf('猫眼') >= 0) && names.indexOf('脚甲单色') < 0 && names.indexOf('脚甲款式') < 0) {
+  if (isHand && !hasFoot) {
     return '<div style="margin-top:11px;background:#f6f4fd;border:1px solid #e2ddf5;color:#5e4f8a;border-radius:11px;padding:10px 13px;font-size:11.5px;line-height:1.8">'
-      + '可以问一句：<b>「脚要不要一起做个同色？手足一套 288」</b>。做手的时候提，成功率最高。</div>';
+      + '可以问一句：<b>「脚要不要一起做个同色？手 118 加脚 138，一起 256」</b>。做手的时候提，成功率最高。</div>';
   }
   return '';
 }
@@ -2143,13 +2152,13 @@ function viewBill(){
   const memberBox = (billCust && (_lv.n || _bday)) ? `
     <div style="margin-top:10px;padding:11px 13px;background:#f6f4fd;border:1px solid #e2ddf5;border-radius:12px;font-size:11.5px;line-height:1.8;color:#5e4f8a">
       ${_lv.n ? '她是<b>' + _lv.n + '</b>，客人端承诺全场 <b>' + (_lv.rate === 0.9 ? '9' : '9.5') + ' 折</b>，套餐是底价不参与折扣。' : ''}
-      ${_bday ? (_lv.n ? '<br>' : '') + '本月是她的生日，<b>记得送一次手部护理</b>。' : ''}
+      ${_bday ? (_lv.n ? '<br>' : '') + '本月是她的生日，<b>记得送一次精致修手</b>。' : ''}
     </div>
     ${_lv.n ? '<button class="btn ghost" style="margin-top:8px;color:#5e4f8a;border-color:#dfd4f2" onclick="applyMemberPrice()">按' + _lv.n + '价结算</button>' : ''}` : '';
   const myCards = (billCust && ui.bill.cid && ui.bill.cid !== 'new') ? cardsOf(ui.bill.cid) : [];
   const cardBox = myCards.length ? `
     <div style="margin-top:10px;padding:11px 13px;background:#f2f9f4;border:1px solid #cfe7d6;border-radius:12px;font-size:11.5px;line-height:1.8;color:#2f6b45">
-      她手里还有卡：<b>${myCards.map(cardsLeftWord).join('；')}</b>。<br>这次来用卡就点下面 —— 钱早就收过了，别再收一遍。<br><span style="color:#7a8f7f">卡只顶「单色甲」。这单要是还加了钻饰、加固、延长，那部分系统会照收，别当成整单免费。</span>
+      她手里还有卡：<b>${myCards.map(cardsLeftWord).join('；')}</b>。<br>这次来用卡就点下面 —— 钱早就收过了，别再收一遍。<br><span style="color:#7a8f7f">卡只顶「单色甲（含建构）」。这单要是还加了钻、饰品、延长，那部分系统会照收，别当成整单免费。</span>
     </div>
     ${myCards.map(x => `<button class="btn ghost" style="margin-top:8px;color:#2f6b45;border-color:#cfe7d6" onclick="useCardNow('${x.id}')">${ui.bill.useCard===x.id ? '✓ 这次用这张卡（再点取消）' : '这次用「' + esc(x.name||'次卡') + '」扣 1 次'}</button>`).join('')}` : '';
   const doneCards = (billCust && ui.bill.cid && ui.bill.cid !== 'new') ? cardsUsedUpOf(ui.bill.cid) : [];
@@ -2158,7 +2167,7 @@ function viewBill(){
   const _cp = ci3>=0 ? SERVICES[ci3].p : 240;
   const _ct = Number(doneCards.length ? doneCards[0].total : 3) || 3;
   const _cs = (_cr && _cr.single) ? _cr.single : Math.round(_cp / _ct);
-  const cardUpBox = (!myCards.length && doneCards.length) ? `
+  const cardUpBox = (!myCards.length && doneCards.length && ci3 >= 0) ? `
     <div style="margin-top:10px;padding:11px 13px;background:#fdf7ee;border:1px solid #f0e0c8;border-radius:12px;font-size:11.5px;line-height:1.8;color:#8a6428">
       她的「${esc(doneCards[0].name||'次卡')}」<b>已经做完了</b>（${Number(doneCards[0].total)||3} 次都用完了）。<br>这次就按单次价算，收完顺口问一句：要不要再来一张 ${_cp} 的（${Number(doneCards[0].total)||3} 次，等于一次 ${Math.round(_cp/_ct)}；单做一次 ${_cs}，${_ct} 次能省 ${_cs*_ct-_cp} 块）。
     </div>
@@ -3518,7 +3527,7 @@ function viewAppts(){
   const clashHTML = clashes.length ? `
   <div class="card" style="background:#fdf0f3;border:1px solid #f2d8e0;padding:12px 13px">
     <div style="font-size:12px;font-weight:700;color:#b5566f">这个时间挤了 ${clashes.map(c => c.time + ' ' + c.n + ' 单').join('、')}</div>
-    <div style="font-size:11.5px;line-height:1.75;color:#8a6350;margin-top:3px">两个工位同时只能坐两个人。第三个人要么挪时间，要么让一个先做手部护理，别让人等在那里干坐着。</div>
+    <div style="font-size:11.5px;line-height:1.75;color:#8a6350;margin-top:3px">两个工位同时只能坐两个人。第三个人要么挪时间，要么让一个先做精致修手，别让人等在那里干坐着。</div>
   </div>` : '';
   return `
   <div class="h2">预约排班</div>
@@ -3575,9 +3584,13 @@ function pasteImport(boxId){
   importApptText(t);
 }
 const SVC_ALIAS = {
-  '手足同色':'套餐·手足同色(手+脚)', '延长加固':'套餐·延长加固',
-  '两人同行':'套餐·两人同行(2人)', '手足':'套餐·手足同色(手+脚)',
-  '三次卡':'三次卡·单色(3次)', '单色3次':'三次卡·单色(3次)', '三次卡·单色3次':'三次卡·单色(3次)'
+  '三次卡':'三次卡·单色(3次)', '单色3次':'三次卡·单色(3次)', '三次卡·单色3次':'三次卡·单色(3次)',
+  '单色甲':'单色甲(含建构)', '猫眼':'猫眼单色(含建构)',
+  '法式':'轻奢款式(法式/醋酸/晕染)', '手绘':'复杂款式(叠加/立体/拼钻)',
+  '手绘款式':'复杂款式(叠加/立体/拼钻)', '延长甲':'半贴延长', '延长':'半贴延长',
+  '脚甲单色':'足部单色(实色/碎钻)', '脚甲款式':'足部款式', '脚甲':'足部单色(实色/碎钻)',
+  '手部护理':'精致修手', '足部护理':'足部精修(不含搓足底)', '修手':'精致修手',
+  '卸甲':'卸本甲', '钻饰':'施华洛世奇钻(每颗)'
 };
 /* 客人端写「三次卡·单色3次」，店里记「三次卡·单色(3次)」——括号、空格、全角半角都不算差别 */
 function normSvc(n){
@@ -3588,6 +3601,14 @@ function svcIndexBy(n){
   if (!k) return -1;
   let i = SERVICES.findIndex(s => normSvc(s.n) === k);
   if (i >= 0) return i;
+  /* 价目表换过名字：老预约、老单子里写的是「脚甲单色」「手部护理」，先按别名对上 */
+  const keys = Object.keys(SVC_ALIAS).sort((a,b) => b.length - a.length);
+  for (const key of keys) {
+    if (String(n).indexOf(key) >= 0) {
+      i = SERVICES.findIndex(s => s.n === SVC_ALIAS[key]);
+      if (i >= 0) return i;
+    }
+  }
   i = SERVICES.findIndex(s => normSvc(s.n).indexOf(k) >= 0 || k.indexOf(normSvc(s.n)) >= 0);
   return i;
 }
@@ -3644,7 +3665,7 @@ function parseApptText(t){
     if (t.indexOf(n) >= 0) { out.service = SVC_ALIAS[n] || n; break; }
   }
   if (!out.service) {
-    const kw = ['单色','猫眼','法式','手绘','延长','卸甲','加固','脚甲','钻','护理'];
+    const kw = ['单色','猫眼','款式','延长','甲型','卸','修补','钻','饰品','修手'];
     for (const k of kw) { if (t.indexOf(k) >= 0) { out.service = k; break; } }
   }
   if ((m = t.match(/[（(]\s*([^\s，,。、！!？?（）()]{1,12}?)\s*推荐的\s*[）)]/))) out.refName = m[1];

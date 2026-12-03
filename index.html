@@ -40,6 +40,7 @@ text-decoration:none;transition:.2s}
 .row .nm{font-size:14px}
 .row .pr{font-size:15px;font-weight:600;color:var(--deep)}
 .row .ds{font-size:11px;color:var(--muted);margin-top:1px}
+.grp{font-size:11px;letter-spacing:3px;color:#b08a5e;padding:16px 0 6px;border-bottom:1px solid var(--line);font-weight:600}
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
 .chip{border:1px solid var(--line);background:#fff;border-radius:11px;padding:9px 13px;font-size:13px;
 color:var(--ink);cursor:pointer;transition:.15s}
@@ -597,7 +598,7 @@ body{ padding-bottom:calc(var(--kb,0px) + 8px) }
 
   <div class="promo">
     <span>🎁</span>
-    <span>新客首单立减 <b>20</b> 元 · 可与套餐叠加 · 预约时自动带上</span>
+    <span>新客首单立减 <b>20</b> 元 · 全场项目可用 · 预约时自动带上</span>
     <span class="pe">限首次</span>
   </div>
   <div class="banner" id="refBanner" style="display:none"></div>
@@ -611,7 +612,7 @@ body{ padding-bottom:calc(var(--kb,0px) + 8px) }
     <a href="#book" class="nail">
       <div class="t1">I'M HERE FOR</div>
       <div class="t2">做美甲</div>
-      <div class="t3">单色 88 起<br>当天可约</div>
+      <div class="t3">单色 118 起<br>当天可约</div>
       <div class="t4">看价目 · 约时间 →</div>
     </a>
     <a href="#train" class="train">
@@ -654,40 +655,35 @@ body{ padding-bottom:calc(var(--kb,0px) + 8px) }
     <div class="proof">
     <div><b>1 年</b><span>灵慈街开店</span></div>
     <div><b>2 个</b><span>工位·只接预约</span></div>
-    <div><b>17 项</b><span>明码标价</span></div>
+    <div><b>19 项</b><span>明码标价</span></div>
   </div>
 <div class="sec">
     <h2>项目与价格</h2>
-    <p class="tip">价格透明，到店不加价。做手足同款享套餐价。</p>
+    <p class="tip">价格透明，到店不加价。款式报价里含普通钻饰，具体款式以到店确认为准。</p>
     <div class="card">
-      <div class="row"><div><div class="nm">单色甲</div><div class="ds">本店最热门，约 60 分钟</div></div><span class="pr">¥88</span></div>
-      <div class="row"><div><div class="nm">猫眼</div><div class="ds">磁吸猫眼，约 75 分钟</div></div><span class="pr">¥138</span></div>
-      <div class="row"><div><div class="nm">法式</div><div class="ds">微笑线，约 75 分钟</div></div><span class="pr">¥128</span></div>
-      <div class="row"><div><div class="nm">手绘款式</div><div class="ds">可自带图，约 90 分钟</div></div><span class="pr">¥168</span></div>
-      <div class="row"><div><div class="nm">延长甲</div><div class="ds">含基础款，约 120 分钟</div></div><span class="pr">¥198</span></div>
-      <div class="row"><div><div class="nm">脚甲单色</div><div class="ds">约 50 分钟</div></div><span class="pr">¥128</span></div>
-      <div class="row"><div><div class="nm">脚甲款式</div><div class="ds">画款 / 贴钻都可，约 70 分钟</div></div><span class="pr">¥168</span></div>
-      <div class="row"><div><div class="nm">加固</div><div class="ds">容易断的加一层</div></div><span class="pr">¥30</span></div>
-      <div class="row"><div><div class="nm">卸甲</div><div class="ds">别处做的也能卸，含护理</div></div><span class="pr">¥30</span></div>
-      <div class="row"><div><div class="nm">钻饰</div><div class="ds">按颗算，选几颗做几颗</div></div><span class="pr">¥20</span></div>
-      <div class="row"><div><div class="nm">加固 + 钻饰</div><div class="ds">两样一起做</div></div><span class="pr">¥50</span></div>
-      <div class="row"><div><div class="nm">手部护理</div><div class="ds">去死皮 + 手膜，约 30 分钟</div></div><span class="pr">¥58</span></div>
-      <div class="row"><div><div class="nm">足部护理</div><div class="ds">泡脚 + 修型 + 手膜，约 40 分钟</div></div><span class="pr">¥68</span></div>
-    </div>
-      <div class="deals">
-      <div class="deal" onclick="chooseSvc('套餐·手足同色(手+脚) ¥188')">
-        <div><div class="dt">手 + 脚 一起做</div><div class="dd">单色甲 + 单色脚甲，一次做完</div></div>
-        <div class="dp"><s>¥216</s><b>¥188</b><em>省 28</em></div>
-      </div>
-      <div class="deal" onclick="chooseSvc('套餐·延长加固 ¥208')">
-        <div><div class="dt">延长 + 加固</div><div class="dd">长得快、容易断的选这个</div></div>
-        <div class="dp"><s>¥228</s><b>¥208</b><em>省 20</em></div>
-      </div>
-      <div class="deal" onclick="chooseSvc('套餐·两人同行(2人) ¥158')">
-        <div><div class="dt">两个人一起来</div><div class="dd">两人同做单色，同一时段</div></div>
-        <div class="dp"><s>¥176</s><b>¥158</b><em>省 18</em></div>
-      </div>
-      <p class="tip" style="margin-top:9px">看中哪一款，点一下就能直接约 · 到店报预约号即可</p>
+      <div class="grp">手部 · 本甲</div>
+      <div class="row"><div><div class="nm">单色（实色 / 裸色）</div><div class="ds">含建构，本店最热门</div></div><span class="pr">¥118</span></div>
+      <div class="row"><div><div class="nm">猫眼单色</div><div class="ds">含建构，磁吸猫眼</div></div><span class="pr">¥138</span></div>
+      <div class="row"><div><div class="nm">简单款式</div><div class="ds">渐变 / 腮红 / 蹭粉等</div></div><span class="pr">¥168-188</span></div>
+      <div class="row"><div><div class="nm">轻奢款式</div><div class="ds">高位法式 / 醋酸 / 晕染 / 简单手绘</div></div><span class="pr">¥198-228</span></div>
+      <div class="row"><div><div class="nm">复杂款式</div><div class="ds">多款叠加 / 立体造型 / 复杂手绘 / 复杂拼钻</div></div><span class="pr">¥238 起</span></div>
+      <div class="row"><div><div class="nm">精致修手</div><div class="ds">甲缘清理、修型</div></div><span class="pr">¥30</span></div>
+      <div class="grp">延长</div>
+      <div class="row"><div><div class="nm">半贴延长</div><div class="ds">报价默认半贴</div></div><span class="pr">¥100</span></div>
+      <div class="row"><div><div class="nm">浅贴延长</div><div class="ds">更自然、更贴甲床</div></div><span class="pr">¥150</span></div>
+      <div class="row"><div><div class="nm">特殊甲型</div><div class="ds">异形、专用甲型</div></div><span class="pr">¥180</span></div>
+      <div class="grp">足部</div>
+      <div class="row"><div><div class="nm">足部单色</div><div class="ds">实色 / 碎钻</div></div><span class="pr">¥138</span></div>
+      <div class="row"><div><div class="nm">足部猫眼单色</div><div class="ds">磁吸猫眼</div></div><span class="pr">¥158</span></div>
+      <div class="row"><div><div class="nm">足部款式</div><div class="ds">具体图片款式报价</div></div><span class="pr">¥168 起</span></div>
+      <div class="row"><div><div class="nm">足部甲片延长</div><div class="ds">脚趾甲短、断了的做</div></div><span class="pr">¥100</span></div>
+      <div class="row"><div><div class="nm">足部精修</div><div class="ds">不含搓足底，一客一消</div></div><span class="pr">¥88</span></div>
+      <div class="grp">其他</div>
+      <div class="row"><div><div class="nm">卸本甲</div><div class="ds">本店做的作品卸甲免费</div></div><span class="pr">¥20</span></div>
+      <div class="row"><div><div class="nm">卸甲片</div><div class="ds">延长甲片卸除</div></div><span class="pr">¥30</span></div>
+      <div class="row"><div><div class="nm">残甲修补</div><div class="ds">按指算</div></div><span class="pr">¥10 / 指</span></div>
+      <div class="row"><div><div class="nm">施华洛世奇钻</div><div class="ds">按颗算，选几颗做几颗</div></div><span class="pr">¥5-60 / 颗</span></div>
+      <div class="row"><div><div class="nm">Lz 高定合金饰品</div><div class="ds">按个算</div></div><span class="pr">¥10-50 / 个</span></div>
     </div>
 </div>
 
@@ -703,15 +699,13 @@ body{ padding-bottom:calc(var(--kb,0px) + 8px) }
 
   <div class="sec">
     <h2>常来的人这样买</h2>
-    <p class="tip">单次做不划算。办卡平均一次省 30-60，一年到头都用得上。</p>
+    <p class="tip">充着用更划算，余额全场通用，做手做脚都能扣。</p>
     <div class="card">
-      <div class="row" onclick="chooseSvc('三次卡·单色(3次) ¥240')" style="cursor:pointer"><div><div class="nm">三次卡</div><div class="ds">单色 3 次，一年内用完 · 点一下直接约</div></div><span class="pr">¥240</span></div>
       <div class="row"><div><div class="nm">充 500 送 50</div><div class="ds">全场通用，可转赠朋友</div></div><span class="pr">¥550 余额</span></div>
       <div class="row"><div><div class="nm">充 1000 送 150</div><div class="ds">最多人选的一档</div></div><span class="pr">¥1150 余额</span></div>
-      <div class="row"><div><div class="nm">充 2000 送 400</div><div class="ds">加送一次手足护理</div></div><span class="pr">¥2400 余额</span></div>
+      <div class="row"><div><div class="nm">充 2000 送 400</div><div class="ds">加送一次足部精修</div></div><span class="pr">¥2400 余额</span></div>
     </div>
     <div class="pak">
-      <div><b>省 24</b><span>三次卡 vs 单次</span></div>
       <div><b>省 150</b><span>充 1000 档</span></div>
       <div><b>省 400</b><span>充 2000 档</span></div>
     </div>
@@ -721,8 +715,8 @@ body{ padding-bottom:calc(var(--kb,0px) + 8px) }
     <h2>会员权益</h2>
     <p class="tip">不用办卡也能享受，做到了自动算。</p>
     <div class="vip">
-      <div><b>银卡</b><span>做满 3 次自动升级</span><em>全场 9.5 折 · 生日当月送一次护理</em></div>
-      <div><b>金卡</b><span>储值满 1000 自动升级</span><em>全场 9 折 · 周末优先约 · 每年 2 次免费卸甲</em></div>
+      <div><b>银卡</b><span>做满 3 次自动升级</span><em>全场 9.5 折 · 生日当月送一次精致修手</em></div>
+      <div><b>金卡</b><span>储值满 1000 自动升级</span><em>全场 9 折 · 周末优先约 · 每年 2 次免费卸本甲</em></div>
     </div>
   </div>
   <div class="sec">
@@ -733,7 +727,7 @@ body{ padding-bottom:calc(var(--kb,0px) + 8px) }
         <p>每天只排预约，不靠大厅坐人等。你选的那个时间，就是上手的时间。</p>
       </div>
       <div class="rev">
-        <div class="rh"><b>不加价</b><span class="rm">17 项价目全写在页面上</span></div>
+        <div class="rh"><b>不加价</b><span class="rm">19 项价目全写在页面上</span></div>
         <p>做什么、收多少，上面那张表里都有。到店不会临时多收一笔。</p>
       </div>
       <div class="rev">
@@ -748,8 +742,6 @@ body{ padding-bottom:calc(var(--kb,0px) + 8px) }
 
     <div class="chipslab">单次项目</div>
     <div class="chips" id="serviceChips"></div>
-    <div class="chipslab">套餐 · 办卡（<b>更省</b>，点一下就选上）</div>
-    <div class="chips" id="pkgChips"></div>
 
     <div class="days" id="days"></div>
 
@@ -895,10 +887,12 @@ body{ padding-bottom:calc(var(--kb,0px) + 8px) }
 <div class="toast" id="toast"></div>
 
 <script>
-/* 17 项跟店里那本价目一字不差：13 个单次项目在这儿，3 个套餐 + 1 张三次卡在下面那排 */
-var SERVICES = ['单色甲 ¥88','猫眼 ¥138','法式 ¥128','手绘款式 ¥168','延长甲 ¥198','加固 ¥30','卸甲 ¥30','钻饰 ¥20','脚甲单色 ¥128','脚甲款式 ¥168','手部护理 ¥58','足部护理 ¥68','加固+钻饰 ¥50'];
-var PKGS = ['套餐·手足同色(手+脚) ¥188','套餐·延长加固 ¥208','套餐·两人同行(2人) ¥158','三次卡·单色(3次) ¥240'];
-var picked = { service:'单色甲 ¥88', date:'', time:'' };
+/* 19 项，跟店里那张《美甲价目表》一字不差（2026-12 版）；带「起」的到店按款式报价 */
+var SERVICES = ['单色甲（含建构）¥118','猫眼单色 ¥138','简单款式 ¥168起','轻奢款式 ¥198起','复杂款式 ¥238起',
+  '精致修手 ¥30','半贴延长 ¥100','浅贴延长 ¥150','特殊甲型 ¥180',
+  '足部单色 ¥138','足部猫眼 ¥158','足部款式 ¥168起','足部甲片延长 ¥100','足部精修 ¥88',
+  '卸本甲 ¥20','卸甲片 ¥30','残甲修补 ¥10/指','施华洛世奇钻 ¥5起/颗','Lz合金饰品 ¥10起/个'];
+var picked = { service:'单色甲（含建构）¥118', date:'', time:'' };
 /* ===== 客人自己约的，直接交到店里 =====
    配置不写在这份文件里：站点根目录放一个 data/inbox.json，
    内容 {"owner":"仓库主人","repo":"收单仓库","branch":"main","dir":"inbox","token":"只给这个仓库写权限的令牌"}。
@@ -971,7 +965,6 @@ function buildChips(id, arr){
   });
 }
 buildChips('serviceChips', SERVICES);
-buildChips('pkgChips', PKGS);
 markSvc(SERVICES[0]);
 
 /* 价目卡/办卡行点一下：选上 + 跳到预约区 */
@@ -1423,7 +1416,7 @@ var DVPOOL = {
     ['现在甲的长度大概', ['到指尖以下','刚过指尖','明显超出一截','是延长出来的']],
     ['你平时手在做什么', ['敲键盘、做家务','偶尔做点事','基本不干粗活','指甲就是门面']],
     ['上次做甲到现在', ['一个多月，早没了','三周左右','两周多','上个月刚做过延长']],
-    ['你的甲容易', ['一碰就断','偶尔崩个角','挺结实','做过加固才稳']],
+    ['你的甲容易', ['一碰就断','偶尔崩个角','挺结实','做过延长才稳']],
     ['这次想做多长', ['短一点好做事','保持现在这样','想留长一点','想接延长']],
     ['你的甲面', ['有点薄，怕伤','正常','挺硬但爱翘','还有旧胶要卸']],
     ['家里有没有', ['小孩宠物天天抓','偶尔做家务','基本不碰水','我护得很仔细']],
@@ -1473,68 +1466,68 @@ var DVWHY = {
         '贵气不是金堆出来的，是整套只留一个亮点，其他都收住。'],
   nail:['甲短就做纯色或者细边法式，越简单越显手长。',
         '甲型刚好的时候，最值得上一点质感——细闪、猫眼，都吃得住。',
-        '长甲怕断，先加固再谈颜色，不然好看三天就崩。',
+        '长甲怕断，先做延长再谈颜色，不然好看三天就崩。',
         '做过延长的，这次可以深一档，延伸感会更完整。']
 };
 /* c1 主色 c2 跳色 tex 质感 tags 适合 svc 推荐服务 note 到店怎么点 sign 签文 rm 提醒 */
 var DVCARDS = [
  {id:'rose', good:'说一次你想要的', avoid:'什么都点头', roman:'II', el:'水', pl:'月亮', rev:'逆位时它在提醒你：别把“我都行”挂在嘴上，先说一次你想要什么。', code:'YT-01', name:'干枯玫瑰', en:'DRIED ROSEWOOD', c1:'#b8636e', c2:'#efd9d6', c2n:'奶白', tex:'透感哑光',
-  tags:['显白','温柔','不挑甲型'], svc:'单色甲 ¥88',
+  tags:['显白','温柔','不挑甲型'], svc:'单色甲（含建构）¥118',
   note:'主色涂满，无名指点一跳奶白；想更贵气就做细边法式（128）。',
   sign:'你不是不果断，<b>是太久没人好好问过你想要什么</b>。这个红压得住场面，也不抢你的话。',
   rm:'别急着迁就别人的时间。', m:{mood:[0,3],to:[1,0],feel:[0,1],nail:[0,1]}},
  {id:'tea', good:'把一件事收尾', avoid:'硬撑到深夜', roman:'IX', el:'土', pl:'土星', rev:'逆位时它在提醒你：稳过头就是拖，今天把拖着的那件事处理掉。', code:'YT-02',  name:'雾茶灰', en:'MILK TEA ASH', c1:'#ab9587', c2:'#dccfc4', c2n:'浅奶咖', tex:'亮面',
-  tags:['百搭','显手白','上班'], svc:'单色甲 ¥88',
+  tags:['百搭','显手白','上班'], svc:'单色甲（含建构）¥118',
   note:'单色就很稳；上面薄涂一层猫眼砂，就是另一档价钱（138）。',
   sign:'乱的时候，先把颜色调低一点。<b>雾茶不解释</b>，但它让整只手看起来很稳。',
   rm:'今天少做一件事，也一样。', m:{mood:[0,2],to:[0,3],feel:[0],nail:[0,1]}},
  {id:'moon', good:'早点睡', avoid:'反复解释', roman:'XVIII', el:'水', pl:'月亮', rev:'逆位时它在提醒你：不用一直照亮别人，今天先照自己。', code:'YT-03', name:'冷月白', en:'MOON MILK', c1:'#e6e1d9', c2:'#c3ccd4', c2n:'雾银', tex:'极细闪',
-  tags:['显干净','显手长','短甲友好'], svc:'单色甲 ¥88',
+  tags:['显干净','显手长','短甲友好'], svc:'单色甲（含建构）¥118',
   note:'奶白打底，食指叠一点银细闪；短甲做这个最显长。',
   sign:'你没在等谁来点亮你，<b>你自己就是那点光</b>。',
   rm:'今天少说一句解释，会轻很多。', m:{mood:[1,3],to:[0,1],feel:[1,0],nail:[0]}},
  {id:'amber', good:'吃点甜的', avoid:'省自己那一口', roman:'XIV', el:'火', pl:'太阳', rev:'逆位时它在提醒你：甜的东西吃太多会腻，这周给自己留一点空。', code:'YT-04',name:'焦糖琥珀', en:'AMBER GLASS', c1:'#a9714b', c2:'#e0b078', c2n:'浅蜜金', tex:'透光果冻',
-  tags:['暖','显白','秋冬'], svc:'单色甲 ¥88',
+  tags:['暖','显白','秋冬'], svc:'单色甲（含建构）¥118',
   note:'琥珀透色叠两层，指尖微微发亮；配手部护理一起做更耐看。',
   sign:'甜的、稳的、有分量的东西，<b>今年你该多要一点</b>。',
   rm:'想吃的那口，就去吃。', m:{mood:[0,3],to:[1,2],feel:[0,3],nail:[1,3]}},
  {id:'moss', good:'穿那件没敢穿的', avoid:'问别人好不好看', roman:'III', el:'土', pl:'金星', rev:'逆位时它在提醒你：个性不是唱反调，是知道哪句可以不听。', code:'YT-05', name:'苔原绿', en:'MOSS TERRACE', c1:'#6f7f63', c2:'#b8c4a6', c2n:'豆绿', tex:'亮面微磨砂',
-  tags:['不撞款','有个性','显白'], svc:'手绘款式 ¥168',
+  tags:['不撞款','有个性','显白'], svc:'轻奢款式 ¥198起',
   note:'墨绿打底，指尖勾一条细金线；不想太跳就只做一个指。',
   sign:'<b>不是所有好看，都要别人先点头</b>。',
   rm:'今天穿那件一直没敢穿的衣服。', m:{mood:[2,1],to:[2,3],feel:[2],nail:[0,1]}},
  {id:'fog', good:'留一句话不说', avoid:'秒回不想回的消息', roman:'XVII', el:'风', pl:'海王星', rev:'逆位时它在提醒你：不是所有沉默都值得维持，该说的说一句。', code:'YT-06',  name:'雾霭蓝', en:'FOG BLUE', c1:'#8ba3b6', c2:'#d5dfe6', c2n:'雾白', tex:'猫眼细砂',
-  tags:['冷白','安静','显手长'], svc:'猫眼 ¥138',
+  tags:['冷白','安静','显手长'], svc:'猫眼单色 ¥138',
   note:'雾蓝猫眼，光一扫就是一道银河；喜欢低调就选细砂不选大闪。',
   sign:'你最近话少了，不是没话说，<b>是懒得解释</b>。这个蓝替你把气收住。',
   rm:'今天不用回那条不想回的消息。', m:{mood:[0,2],to:[0,3],feel:[1,0],nail:[1,2]}},
  {id:'lava', good:'把该说的说了', avoid:'忍到爆发', roman:'XVI', el:'火', pl:'火星', rev:'逆位时它在提醒你：火别乱烧，留着给真正值得的那件事。', code:'YT-07', name:'熔岩红', en:'LAVA RED', c1:'#a32b2b', c2:'#d4553f', c2n:'橘红', tex:'高亮镜面',
-  tags:['气场','显手白','有存在感'], svc:'单色甲 ¥88',
+  tags:['气场','显手白','有存在感'], svc:'单色甲（含建构）¥118',
   note:'一支纯色涂满，什么都不加最好看；甲缘修干净，比什么装饰都重要。',
   sign:'这一次不用低调，<b>你已经低调够久了</b>。',
   rm:'该争的那一句，说出口。', m:{mood:[2,3],to:[1,2],feel:[2],nail:[0,1]}},
  {id:'sakura', good:'对自己温柔一点', avoid:'把委屈笑过去', roman:'VI', el:'风', pl:'金星', rev:'逆位时它在提醒你：温柔不等于一直让步，也可以先说不行。', code:'YT-08',name:'樱花奶油', en:'SAKURA CREAM', c1:'#f0c3c7', c2:'#fbeae4', c2n:'奶油白', tex:'奶透',
-  tags:['甜','显嫩','不挑肤色'], svc:'单色甲 ¥88',
+  tags:['甜','显嫩','不挑肤色'], svc:'单色甲（含建构）¥118',
   note:'奶透樱花色叠两层，指尖透一点血色感；加一颗小钻刚好。',
   sign:'你值得被温柔对待，<b>先从你自己开始</b>。',
   rm:'今天允许自己慢一点。', m:{mood:[1,3],to:[1,2],feel:[1,0],nail:[0,1]}},
  {id:'champ', good:'坐主位', avoid:'往后排', roman:'X', el:'火', pl:'太阳', rev:'逆位时它在提醒你：贵气是站直了，不是往身上加东西。', code:'YT-09',name:'香槟金箔', en:'CHAMPAGNE LEAF', c1:'#d3b184', c2:'#f5e8cf', c2n:'香槟奶', tex:'金箔碎',
-  tags:['贵气','适合见人','宴席'], svc:'延长甲 ¥198',
+  tags:['贵气','适合见人','宴席'], svc:'浅贴延长 ¥150',
   note:'奶底加金箔碎片，只在两三个指上点；甲短的话就退回纯色（88），金箔照加。',
   sign:'该出现的时候，<b>别把自己藏在人群后半排</b>。',
   rm:'那顿饭，坐主位。', m:{mood:[1,3],to:[1,0],feel:[3],nail:[1,3]}},
  {id:'ink', good:'拒绝一次', avoid:'讨好', roman:'XIII', el:'土', pl:'冥王星', rev:'逆位时它在提醒你：酷不是把人推开，是不用讨好谁。', code:'YT-10',  name:'墨黑亮面', en:'INK GLOSS', c1:'#2b2b33', c2:'#9a9aa6', c2n:'银灰', tex:'高光镜面',
-  tags:['酷','显手白','不撞款'], svc:'单色甲 ¥88',
+  tags:['酷','显手白','不撞款'], svc:'单色甲（含建构）¥118',
   note:'纯黑一支，甲型一定要修方一点才利落；怕太硬就做成半法式。',
   sign:'你不需要讨喜，<b>你要的是被记住</b>。',
   rm:'今天别笑给不值得的人看。', m:{mood:[2],to:[0,3],feel:[2,3],nail:[1,2]}},
  {id:'bean', good:'稳住自己的节奏', avoid:'跟人比', roman:'IV', el:'风', pl:'水星', rev:'逆位时它在提醒你：安全牌打久了，也换一张试试。', code:'YT-11', name:'豆沙玫瑰', en:'BEAN ROSE', c1:'#b08585', c2:'#e0c8c2', c2n:'藕粉', tex:'哑光丝绒',
-  tags:['安全牌','上班','不挑人'], svc:'单色甲 ¥88',
+  tags:['安全牌','上班','不挑人'], svc:'单色甲（含建构）¥118',
   note:'哑光豆沙，涂满就很好看；哑光容易脏，加一层亮油封顶更耐用。',
   sign:'稳不是没意思，<b>稳是你已经知道自己要什么</b>。',
   rm:'今天不用向谁证明什么。', m:{mood:[0],to:[0,3],feel:[0,1],nail:[0,1]}},
  {id:'grape', good:'留一点神秘', avoid:'全盘托出', roman:'XI', el:'水', pl:'木星', rev:'逆位时它在提醒你：神秘感不用对所有人都用，对懂的人可以松一点。', code:'YT-12',name:'紫雾葡萄', en:'GRAPE MIST', c1:'#7c6a86', c2:'#cbbfd4', c2n:'浅紫', tex:'猫眼',
-  tags:['冷调显白','特别','有故事'], svc:'猫眼 ¥138',
+  tags:['冷调显白','特别','有故事'], svc:'猫眼单色 ¥138',
   note:'紫灰猫眼斜扫一遍，暗处灰、亮处紫；这色越陈越好看。',
   sign:'有点神秘的人，<b>往往在偷偷变好</b>。',
   rm:'不用把计划讲给所有人听。', m:{mood:[1,2],to:[2,1],feel:[2,3],nail:[1,2]}}
@@ -1629,9 +1622,9 @@ function dvChoose(){
 }
 function dvSvcFor(c){
   var nail = DVPICK.nail, feel = DVPICK.feel;
-  if (nail === 0 && c.svc === '延长甲 ¥198') return { s:'单色甲 ¥88', p:'¥88', extra:'' };
-  if (nail === 2) return { s: c.svc, p: c.svc.replace(/^.*¥/,'¥'), extra:'加一层加固 +30，长甲不做加固，好看三天就崩。' };
-  if (feel === 2 && c.svc === '单色甲 ¥88') return { s:'手绘款式 ¥168', p:'¥168', extra:'想要存在感，加一点手绘点缀比整手换色更值。' };
+  if (nail === 0 && c.svc === '浅贴延长 ¥150') return { s:'单色甲（含建构）¥118', p:'¥118', extra:'' };
+  if (nail === 2) return { s: c.svc, p: c.svc.replace(/^.*¥/,'¥'), extra:'长甲建议做半贴延长 +100，支撑力更好，不然好看三天就崩。' };
+  if (feel === 2 && c.svc === '单色甲（含建构）¥118') return { s:'轻奢款式 ¥198起', p:'¥198起', extra:'想要存在感，加一点手绘点缀比整手换色更值。' };
   return { s: c.svc, p: c.svc.replace(/^.*¥/,'¥'), extra:'' };
 }
 var DVFLIP = false;
