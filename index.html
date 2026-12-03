@@ -56,6 +56,9 @@ background:#fff;cursor:pointer}
 .day .d{font-size:17px;font-weight:600;margin-top:2px}
 .day.on{background:var(--pink);border-color:var(--pink);color:#fff}
 .day.on .w{color:rgba(255,255,255,.85)}
+.day.off{opacity:.42;border-style:dashed;cursor:default}
+.day.off .d{text-decoration:line-through}
+.daytip{font-size:11.5px;color:#9b8791;margin-top:8px;line-height:1.7}
 .inp{width:100%;border:1px solid var(--line);background:#fff;border-radius:12px;padding:12px 14px;
 font-size:16px;font-family:inherit;color:var(--ink);outline:none;margin-top:10px}
 .inp:focus{border-color:var(--pink)}
@@ -744,6 +747,7 @@ body{ padding-bottom:calc(var(--kb,0px) + 8px) }
     <div class="chips" id="serviceChips"></div>
 
     <div class="days" id="days"></div>
+    <div class="daytip" id="dayTip" style="display:none"></div>
 
     <div class="chips" id="timeChips"></div>
 
@@ -979,30 +983,76 @@ function chooseSvc(s){
 }
 
 /* 日期：未来 14 天 */
-(function(){
-  var box = $('days'), now = new Date();
+/* 店里的营业日历：店主在管理端点过的店休，会写成一个很小的公开文件放在站点上。
+   读到就把那几天灰掉，客人不会约到关门那天；读不到（没网/还没同步）就照常显示。 */
+var REST = { weekOff:[], closed:[], openEx:[], at:0 };
+function restClosed(key, wd){
+  if (REST.openEx.indexOf(key) >= 0) return false;
+  if (REST.closed.indexOf(key) >= 0) return true;
+  return REST.weekOff.indexOf(wd) >= 0;
+}
+function dayRest(key){
+  return restClosed(key, new Date(key + 'T00:00:00').getDay());
+}
+function buildDays(){
+  var box = $('days'), now = new Date(); box.innerHTML = '';
+  var firstKey = '', restN = 0;
   for (var i = 0; i < 14; i++){
     var d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + i);
-    var key = ds(d);
+    var key = ds(d), off = restClosed(key, d.getDay());
     var el = document.createElement('div');
-    el.className = 'day' + (i === 0 ? ' on' : '');
-    el.innerHTML = '<span class="w">' + (i === 0 ? '今天' : WK[d.getDay()]) + '</span><span class="d">' + d.getDate() + '</span>';
-    (function(k, e){
-      e.onclick = function(){
-        picked.date = k;
-        Array.prototype.forEach.call(box.children, function(c){ c.classList.remove('on'); });
-        e.classList.add('on');
-        paintTimes();
-      };
-    })(key, el);
-    if (i === 0) picked.date = key;
+    el.className = 'day' + (off ? ' off' : '');
+    el.setAttribute('data-k', key);
+    el.innerHTML = '<span class="w">' + (i === 0 ? '今天' : WK[d.getDay()]) + '</span><span class="d">' + (off ? '休' : d.getDate()) + '</span>';
+    if (off) restN++;
+    else {
+      (function(k, e){
+        e.onclick = function(){
+          picked.date = k;
+          Array.prototype.forEach.call(box.children, function(c){ c.classList.remove('on'); });
+          e.classList.add('on');
+          paintTimes();
+        };
+      })(key, el);
+      if (!firstKey) firstKey = key;
+    }
     box.appendChild(el);
   }
+  if (!picked.date || dayRest(picked.date)) picked.date = firstKey;   /* 默认这天休息就顺到下一个开门日 */
+  Array.prototype.forEach.call(box.children, function(c){
+    c.classList.toggle('on', !!picked.date && c.getAttribute('data-k') === picked.date);
+  });
+  var tip = $('dayTip');
+  if (tip){
+    if (restN){ tip.style.display = 'block'; tip.textContent = '带「休」的日子店里不营业（这 14 天里有 ' + restN + ' 天），挑别的天就行。'; }
+    else { tip.style.display = 'none'; }
+  }
+  paintTimes();
+}
+(function(){
+  if (typeof fetch !== 'function'){ return; }
+  fetch('data/status.json?t=' + (new Date()).getTime(), { cache:'no-store' })
+    .then(function(r){ return r.ok ? r.json() : null; })
+    .then(function(j){
+      if (!j) return;
+      REST.weekOff = (j.weekOff || []).map(Number);
+      REST.closed = (j.closed || []).map(String);
+      REST.openEx = (j.openEx || []).map(String);
+      REST.at = Number(j.at) || 0;
+      buildDays();
+    })
+    .catch(function(){});
 })();
+buildDays();
 
 /* 时段 */
 function paintTimes(){
   var box = $('timeChips'), now = new Date();
+  if (picked.date && dayRest(picked.date)){
+    picked.time = '';
+    box.innerHTML = '<span style="font-size:13px;color:#9b8791">这天店里休息，换个日期吧</span>';
+    return;
+  }
   var isToday = picked.date === ds(now);
   var nowMin = now.getHours() * 60 + now.getMinutes();
   var list = [];
@@ -1085,6 +1135,7 @@ function submitBook(){
   if (!name){ toast('请填一下怎么称呼你'); $('f_name').focus(); return; }
   if (!/^1\d{10}$/.test(phone)){ toast('手机号填 11 位哦'); $('f_phone').focus(); return; }
   if (!picked.time){ toast('选个时间吧'); return; }
+  if (dayRest(picked.date)){ toast('这天店里休息，换个日期再约'); return; }
   var note = $('f_note').value.trim();
   var no = orderNo();
   var d0 = new Date(picked.date + 'T' + picked.time + ':00');

@@ -257,6 +257,27 @@ select.inp{
 .brandbar{ display:flex; align-items:center; justify-content:space-between; margin:0 2px 14px }
 .brandbar .bn{ font-size:11px; letter-spacing:2.4px; color:#c09aa7; font-weight:600 }
 .brandbar .bd{ font-size:11px; color:#b3a3ab }
+
+/* ---------- 日程清单：照老板手机上那套习惯（一条条顺下来，做完打个勾） ---------- */
+.agTop{display:flex;align-items:center;justify-content:space-between;margin:2px 2px 8px}
+.agMon{font-size:15px;font-weight:700;color:#3d3237}
+.agSeg{display:flex;gap:3px;background:#f6eef2;border-radius:999px;padding:3px}
+.agSeg button{border:0;background:transparent;font-size:12px;padding:5px 13px;border-radius:999px;color:#8a7a82;font-family:inherit}
+.agSeg button.on{background:#fff;color:#b5566f;font-weight:700;box-shadow:0 2px 6px rgba(160,110,130,.14)}
+.agRow{display:flex;align-items:center;gap:10px;padding:11px 2px;border-bottom:1px solid #f4ecf0}
+.agRow:last-child{border-bottom:0}
+.agChk{flex:0 0 26px;height:26px;border-radius:50%;border:1.5px solid #e3cfd7;background:#fff;color:#fff;
+  font-size:14px;line-height:1;display:flex;align-items:center;justify-content:center;font-family:inherit;padding:0}
+.agChk.on{background:#5aa37b;border-color:#5aa37b}
+.agMid{flex:1;min-width:0;cursor:pointer}
+.agT{font-size:13.5px;font-weight:600;color:#3d3237;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.agS{font-size:11px;color:#a3959c;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.agTime{font-size:11.5px;color:#a3959c;flex:0 0 auto}
+.agRow.done .agT{color:#b3a6ac;text-decoration:line-through}
+.agRow.done .agS,.agRow.done .agTime{color:#c9bcc2}
+.agRow.canc .agT{color:#c9bcc2;text-decoration:line-through}
+.agAdd{width:100%;margin-top:10px;padding:12px;border:1px dashed #e8d3db;background:#fdf8fa;border-radius:14px;
+  color:#b5566f;font-size:13px;font-weight:600;font-family:inherit}
 </style>
 </head>
 <body>
@@ -722,6 +743,7 @@ let ui = {
   bill: { cid:'', items:[], amount:'', pay:'微信', note:'' },
   adt: TODAY(),
   atime: '10:00',
+  amode: 'agenda',
   detail: null
 };
 
@@ -3292,11 +3314,46 @@ function openExArr(){
   if (!Array.isArray(db.settings.openEx)) db.settings.openEx = [];
   return db.settings.openEx;
 }
+/* ---------- 店休让客人页也看得见 ----------
+   客人端是公开站点，读不到私有账本；所以把「哪天不开门」单独写成一个很小的公开文件，
+   客人打开预约页先读它，店休日直接灰掉，不会约到关门那天。 */
+const SITE_FILE = { repo:'jpzhjy001-creator.github.io', branch:'main', path:'data/status.json' };
+function siteOwner(){ return CLOUD.owner || 'jpzhjy001-creator'; }
+function statusObj(){
+  return { shop:(db.settings && db.settings.shop) || '野田美甲',
+    hours:'10:00-21:00',
+    weekOff: weekOffArr().slice(0, 20),
+    closed: closedArr().slice(0, 200),
+    openEx: openExArr().slice(0, 200),
+    at: Date.now(), atText: TODAY() };
+}
+function statusPush(){
+  if (!CLOUD.token || !CLOUD.owner) return Promise.resolve(false);
+  const url = 'https://api.github.com/repos/' + encodeURIComponent(siteOwner()) + '/'
+    + encodeURIComponent(SITE_FILE.repo) + '/contents/' + SITE_FILE.path;
+  const hd = { 'Authorization':'Bearer ' + CLOUD.token, 'Accept':'application/vnd.github+json', 'Content-Type':'application/json' };
+  return fetch(url + '?ref=' + SITE_FILE.branch + '&t=' + Date.now(), { headers:hd, cache:'no-store' })
+    .then(r => (r.status === 404 ? null : (r.ok ? r.json() : null)))
+    .then(j => {
+      const body = { message:'营业日历 ' + TODAY(), content: b64enc(JSON.stringify(statusObj())), branch: SITE_FILE.branch };
+      if (j && j.sha) body.sha = j.sha;
+      return fetch(url, { method:'PUT', headers:hd, body: JSON.stringify(body) });
+    })
+    .then(r => {
+      const ok = !!(r && r.ok);
+      if (ok) CLOUD.statusAt = Date.now();
+      try { localStorage.setItem(CLOUD_KEY, JSON.stringify(CLOUD)); } catch(e){}
+      if (ok && ui.tab === 'report') render();
+      return ok;
+    })
+    .catch(() => false);
+}
 function toggleWeekOff(w){
   const a = weekOffArr(), i = a.indexOf(w);
   if (i >= 0){ a.splice(i, 1); toast('以后每周' + WK[w] + ' 都开门'); }
   else { a.push(w); toast('以后每周' + WK[w] + ' 固定休，排班和预约都会算上'); }
   saveDB(); render();
+  statusPush();   /* 客人页也跟着改，客人约不到关门那天 */
 }
 function isClosed(d){
   if (openExArr().indexOf(d) >= 0) return false;
@@ -3319,7 +3376,7 @@ function toggleClosed(d){
     toast(d.slice(5) + ' 这天专门开门' + (live.length ? '（已有 ' + live.length + ' 单）' : ''));
     return;
   }
-  if (i >= 0){ a.splice(i, 1); if (j >= 0) ex.splice(j, 1); toast(d.slice(5) + ' 改成开门了'); }
+  if (i >= 0){ a.splice(i, 1); if (j >= 0) ex.splice(j, 1); toast(d.slice(5) + ' 改成开门了'); statusPush(); }
   else {
     const live = closedDayList(d);
     if (live.length && !confirm(d.slice(5) + ' 这天已经排了 ' + live.length + ' 单：' + String.fromCharCode(10)
@@ -3329,6 +3386,7 @@ function toggleClosed(d){
     a.push(d); toast(d.slice(5) + ' 记成店休了');
   }
   saveDB(); render();
+  statusPush();
 }
 /* 店休那天已经排了人：一条条找下一个开门、那个钟点还有位的日子 */
 function closedDayList(d){
@@ -3484,6 +3542,67 @@ function clashList(d){
     .forEach(a => { const k = String(a.time || '').slice(0, 5); if (k) m[k] = (m[k] || 0) + 1; });
   return Object.keys(m).filter(k => m[k] > 2).map(k => ({ time: k, n: m[k] }));
 }
+/* 项目简称：老板在日历里就写「本甲14:00 名字」「脚17:00」，一眼看得懂 */
+function svcShort(n){
+  const s = String(n || '');
+  if (/培训|课/.test(s)) return '课';
+  if (/足部|脚/.test(s)) return '脚';
+  if (/残甲|修补/.test(s)) return '补甲';
+  if (/卸/.test(s)) return '卸甲';
+  if (/延长/.test(s)) return '延长';
+  if (/修手/.test(s)) return '修手';
+  if (/猫眼/.test(s)) return '猫眼';
+  if (/单色/.test(s)) return '本甲';
+  if (/款式/.test(s)) return '款式';
+  return s ? s.slice(0, 4) : '项目';
+}
+/* 打勾就是做完了；再点一下退回待服务（手滑点错能撤销） */
+function toggleDone(id){
+  const a = db.appointments.find(x => x.id === id);
+  if (!a) return;
+  if (a.status === '已完成'){
+    a.status = '待服务';
+    delete a.doneAt;
+    toast('退回「待服务」了');
+  } else {
+    a.status = '已完成';
+    a.doneAt = Date.now();
+    toast('打勾了：' + a.name + ' ' + a.time);
+  }
+  saveDB(); render();
+}
+/* 日程清单：按时间一条条顺下来，跟手机上「我的-月」那个习惯一模一样 */
+function agendaCard(){
+  const d = ui.adt;
+  const list = db.appointments.filter(a => a.date === d).sort((a,b) => a.time.localeCompare(b.time));
+  const done = list.filter(a => a.status === '已完成').length;
+  const live = list.filter(a => a.status === '待服务');
+  const rows = list.length ? list.map(a => {
+    const isDone = a.status === '已完成';
+    const canc = a.status === '已取消' || a.status === '未到店';
+    const note = a.note ? '（' + esc(a.note) + '）' : '';
+    return `<div class="agRow${isDone ? ' done' : ''}${canc ? ' canc' : ''}">
+      <button class="agChk${isDone ? ' on' : ''}" onclick="toggleDone('${a.id}')">${isDone ? '✓' : ''}</button>
+      <div class="agMid" onclick="apptEdit('${a.id}')">
+        <div class="agT">${esc(svcShort(a.service))}${esc(a.time.slice(0,5))} ${esc(a.name)}${note}${a.moved ? ' <span style="font-size:10px;color:#c4707f;font-weight:400">改过</span>' : ''}</div>
+        <div class="agS">${esc(a.service || '没写项目')}${canc ? ' · ' + esc(a.status) : ''}${isDone ? ' · 已完成' : ''}</div>
+      </div>
+      ${a.status === '待服务' ? `<button class="btn mini" style="white-space:nowrap" onclick="billFromAppt('${a.id}')">开单</button>` : ''}
+      <span class="agTime">${esc(a.time.slice(0,5))}</span>
+    </div>`;
+  }).join('') : '<div class="empty">这天还空着，点下面「添加事项」排第一个</div>';
+  return `<div class="card" style="padding:8px 12px 12px">
+    ${rows}
+    <button class="agAdd" onclick="jumpAdd()">+ 添加事项</button>
+    <div style="font-size:11px;color:#a3959c;line-height:1.8;margin-top:8px">${list.length ? `这天 ${list.length} 单，做完 ${done} 单${live.length ? '，还差 ' + live.length + ' 单' : '，全做完了'}` : ''}　点左边的圈就是打勾，点名字能改时间。</div>
+  </div>`;
+}
+function jumpAdd(){
+  const el = document.getElementById('addCard');
+  if (el) el.scrollIntoView({ behavior:'smooth', block:'center' });
+  const t = document.getElementById('atime');
+  if (t && t.focus) setTimeout(() => t.focus(), 260);
+}
 function viewAppts(){
   const list = db.appointments.filter(a => a.date === ui.adt)
     .sort((a,b) => a.time.localeCompare(b.time));
@@ -3532,14 +3651,22 @@ function viewAppts(){
   return `
   <div class="h2">预约排班</div>
   ${weekStrip()}
-  ${dayGrid()}
+  <div class="agTop">
+    <div class="agMon">${Number(ui.adt.slice(5,7))}月
+      <span style="font-size:11.5px;font-weight:400;color:#8a7a82">${Number(ui.adt.slice(8))}日 周${'日一二三四五六'.charAt(parseD(ui.adt).getDay())}</span></div>
+    <div class="agSeg">
+      <button class="${ui.amode === 'agenda' ? 'on' : ''}" onclick="ui.amode='agenda';render()">清单</button>
+      <button class="${ui.amode === 'board' ? 'on' : ''}" onclick="ui.amode='board';render()">排班</button>
+    </div>
+  </div>
+  ${ui.amode === 'agenda' ? agendaCard() : dayGrid()}
   ${clashHTML}
-  <div class="card">
+  <div class="card" id="addCard">
     <div class="row">
       <div><label class="lb">日期</label>
         <input class="inp" type="date" value="${ui.adt}" onchange="ui.adt=this.value;render()"></div>
       <div><label class="lb">时间</label>
-        <input class="inp" type="time" value="${ui.atime}" onchange="ui.atime=this.value"></div>
+        <input class="inp" type="time" id="atime" value="${ui.atime}" onchange="ui.atime=this.value"></div>
     </div>
     <label class="lb">客户</label>
     <select class="inp" id="a_cust">${custOpts || '<option value="">先添加客户</option>'}</select>
@@ -3557,8 +3684,8 @@ function viewAppts(){
 
   ${staleHTML}
 
-  <div class="h2">${ui.adt} 的安排 <span class="more">${list.length} 单</span></div>
-  <div class="card">${rows}</div>
+  ${ui.amode === 'board' ? `<div class="h2">${ui.adt} 的安排 <span class="more">${list.length} 单</span></div>
+  <div class="card">${rows}</div>` : ''}
   <div class="hint">点客人名字可以改时间、换项目、记她不来；点状态标签可以切换：待服务 → 已完成 → 已取消。排班排满的意义是把空窗填掉，两个工位一天能装 8-10 个客，现在装了几个，一眼就看出来。</div>
   `;
 }
@@ -4992,7 +5119,7 @@ function kbAdapt(){
 const CLOUD_KEY = 'yeda_cloud_v1', UNLOCK_KEY = 'yeda_unlock_v1';
 let CLOUD = { owner:'', repo:'', branch:'main', path:'data/shop.json', token:'',
   inboxOwner:'', inboxRepo:'', inboxBranch:'main', inboxDir:'inbox', inboxToken:'',
-  pending:0, fail:0, failAt:0, lastOk:0, expire:'2027-12-02' };
+  pending:0, fail:0, failAt:0, lastOk:0, expire:'2027-12-02', statusAt:0 };
 try { const c = JSON.parse(localStorage.getItem(CLOUD_KEY) || 'null'); if (c && typeof c === 'object') CLOUD = Object.assign(CLOUD, c); } catch(e){}
 function cloudSaveCfg(o){ CLOUD = Object.assign(CLOUD, o || {}); try { localStorage.setItem(CLOUD_KEY, JSON.stringify(CLOUD)); } catch(e){ toast('这台手机不让存设置'); } }
 function cloudReady(){ return !!(CLOUD.owner && CLOUD.repo && CLOUD.token); }
@@ -5013,6 +5140,7 @@ function cloudHealth(){
     const t = new Date(LAST_MERGE.when).toLocaleString('zh-CN');
     box += `<div style="font-size:12px;color:#6d5a8c;background:#f6f3fd;border:1px solid #e6ddf7;border-radius:10px;padding:8px 10px;line-height:1.7;margin-top:6px">${esc(t)} 另一台手机也改过账本，已经并到一起${LAST_MERGE.ord ? ('（多出 <b>' + LAST_MERGE.ord + '</b> 单）') : ''}。两边的单都在，不用管。</div>`;
   }
+  if (Number(CLOUD.statusAt)) box += `<div style="font-size:12px;color:#6d5a8c;background:#f6f3fd;border:1px solid #e6ddf7;border-radius:10px;padding:8px 10px;line-height:1.7;margin-top:6px">店休日历已经同步到客人页（${esc(new Date(CLOUD.statusAt).toLocaleString('zh-CN'))}），客人那天约不上。</div>`;
   const d = cloudExpireDays();
   if (d !== null && d <= 45) box += `<div style="font-size:12px;color:#a8354a;background:#fdf1f4;border:1px solid #f3d7de;border-radius:10px;padding:8px 10px;line-height:1.7;margin-top:6px">令牌${d < 0 ? '已经过期' : ('还有 ' + d + ' 天到期')}（${esc(CLOUD.expire)}）。到期前来这页把新令牌粘进去点保存，账本不断。</div>`;
   return box;
