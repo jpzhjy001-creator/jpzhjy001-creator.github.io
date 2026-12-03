@@ -635,6 +635,36 @@ function dueList(){
     .filter(x => x.left <= pre)
     .sort((a,b) => a.left - b.left);
 }
+/* 沉下去的人：过了一整个周期、又多半月没来的老客。按她以往花的钱排，先喊最值钱的 */
+function silentList(n){
+  const cyc = Number(db.settings.cycleDays)||35;
+  const gap = Number(db.settings.silentDays)||15;
+  const t = TODAY();
+  return (db.customers||[])
+    .filter(c => c.lastVisit)
+    .map(c => ({ c: c, idle: diffDays(c.lastVisit, t), spent: Number(c.totalSpent)||0 }))
+    .filter(o => o.idle >= cyc + gap)
+    .filter(o => !o.c.reachDay || diffDays(o.c.reachDay, t) >= 14)
+    .sort((a,b) => b.spent - a.spent)
+    .slice(0, n || 4);
+}
+function silentText(c, z){
+  const days = (z == null) ? diffDays(c.lastVisit, TODAY()) : z;
+  const color = c.color ? ('上次给您做的' + c.color) : '上次给您做的指甲';
+  const when = days >= 60 ? (Math.round(days/30) + ' 个月') : (days + ' 天');
+  return '亲爱的' + (c.name||'') + '，' + color + '已经 ' + when + '了～这阵子进来几款新的'
+    + (c.pref ? c.pref : '秋冬色系') + '，我给您留着位子，您哪天下午方便？回我一句就行。野田美甲 · 灵慈街 51 号';
+}
+function copySilent(id){
+  const c = (db.customers||[]).find(x => x.id === id);
+  if (!c) { toast('这位客人找不到了'); return; }
+  copyText(silentText(c));
+  c.reachDay = TODAY();
+  saveDB();
+  render();
+  toast('已复制；14 天内不会再喊她');
+}
+
 function custStatus(c){
   if (!c.lastVisit) return { cls:'warn', txt:'新客未开单' };
   const left = (Number(db.settings.cycleDays)||35) - diffDays(c.lastVisit, TODAY());
@@ -749,6 +779,7 @@ function viewToday(){
   const appt = db.appointments.filter(a => a.date === t && a.status !== '已取消')
     .sort((a,b)=> a.time.localeCompare(b.time));
   const due = dueList().slice(0, 4);
+  const silent = silentList(4);
   const overdue = db.appointments.filter(a => a.date < t && a.status === '待服务')
     .sort((a,b) => (a.date + a.time).localeCompare(b.date + b.time));
   const refWait = refWaitList();
@@ -813,6 +844,7 @@ function viewToday(){
       <span class="tag ${x.left < 0 ? 'bad' : 'warn'}">${x.left < 0 ? '超' + (-x.left) + '天' : x.left + '天后来'}</span>
       <button class="btn mini ghost" onclick="copyRemind('${x.c.id}')">催单</button>
     </div>`).join('') : '<div class="empty">该提醒的客人都提醒过了</div>';
+
 
   const _ob = onboardSteps();
   const _obN = _ob.filter(x => x.done).length;
@@ -1059,6 +1091,21 @@ function viewToday(){
 
   <div class="h2">该催的客人 <span class="more" onclick="go('customers')">全部 ›</span></div>
   <div class="card">${dueHTML}</div>
+
+  ${silent.length ? `
+  <div class="h2">沉下去的老客 · 这 ${silent.length} 位</div>
+  <div class="card">
+    ${silent.map(o => `
+    <div class="item">
+      <div class="av" style="background:#f7f0f3;color:#a4637c">${esc((o.c.name||'?').slice(0,1))}</div>
+      <div class="mid">
+        <div class="n1">${esc(o.c.name)} <span style="font-size:11px;font-weight:400;color:var(--muted)">${o.idle} 天没来</span></div>
+        <div class="n2">来过 ${Number(o.c.visits)||0} 次 · 一共花了 ¥${money(o.spent)}</div>
+      </div>
+      <button class="btn mini" style="background:#a4637c;white-space:nowrap" onclick="copySilent('${o.c.id}')">喊一句</button>
+    </div>`).join('')}
+    <div class="hint">过了该来的点还没来的人，按她以往花的钱排的。点「喊一句」复制一段话，发完 14 天内不再出现，不会天天烦同一个人。</div>
+  </div>` : ''}
 
   <div class="h2">快捷</div>
   <div class="row">
