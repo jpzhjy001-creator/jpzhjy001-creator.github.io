@@ -4557,12 +4557,18 @@ function mergeDB(inObj){
   (db.appointments||[]).forEach(a => { const k = apKey(a); if (k) apSeen[k] = (apSeen[k] || a); });
   (inc.appointments || []).forEach(a => {
     a.cid = rid(a.cid);
-    if ((db.appointments||[]).some(x => x.id === a.id)) return;
+    const dead = { '已取消':1, '未到店':1, '没来':1 };
+    const sameId = (db.appointments||[]).filter(x => x.id === a.id)[0];
+    /* 同一条预约：哪台记了「取消 / 没来」就以哪台为准 —— 这条要排在「已经有了就跳过」前面，
+       不然同一台排的那条永远是「待服务」，客人白等一上午 */
+    if (sameId) {
+      if (dead[a.status] && sameId.status === '待服务') sameId.status = a.status;
+      return;
+    }
     const k = apKey(a);
     if (!k) { db.appointments.push(a); apAdded++; return; }
     const hit = apSeen[k];
     if (hit) {
-      const dead = { '已取消':1, '未到店':1, '没来':1 };
       if (dead[a.status] && hit.status === '待服务') hit.status = a.status;
       return;
     }
@@ -4851,12 +4857,26 @@ function cloudHealth(){
   let ln = last ? ('上次存到云端：' + esc(new Date(last).toLocaleString('zh-CN'))) : '还没存成功过';
   if (CLOUD.pending) ln += ' · <b>有改动还没存上，开门或联网会自动补</b>';
   let box = `<div style="font-size:12px;color:${CLOUD.pending ? '#8a6118' : '#3f7a52'};background:${CLOUD.pending ? '#fdf6e9' : '#f1f8f3'};border:1px solid ${CLOUD.pending ? '#f0e0c0' : '#d6ecdc'};border-radius:10px;padding:8px 10px;line-height:1.7">${ln}</div>`;
+  if (LAST_MERGE) {
+    const t = new Date(LAST_MERGE.when).toLocaleString('zh-CN');
+    box += `<div style="font-size:12px;color:#6d5a8c;background:#f6f3fd;border:1px solid #e6ddf7;border-radius:10px;padding:8px 10px;line-height:1.7;margin-top:6px">${esc(t)} 另一台手机也改过账本，已经并到一起${LAST_MERGE.ord ? ('（多出 <b>' + LAST_MERGE.ord + '</b> 单）') : ''}。两边的单都在，不用管。</div>`;
+  }
   const d = cloudExpireDays();
   if (d !== null && d <= 45) box += `<div style="font-size:12px;color:#a8354a;background:#fdf1f4;border:1px solid #f3d7de;border-radius:10px;padding:8px 10px;line-height:1.7;margin-top:6px">令牌${d < 0 ? '已经过期' : ('还有 ' + d + ' 天到期')}（${esc(CLOUD.expire)}）。到期前来这页把新令牌粘进去点保存，账本不断。</div>`;
   return box;
 }
 let CLOUD_STATE = { at:0, msg:'' };
+/* 这台手机的代号：只为分清「云端这份是不是我刚写的」 */
+let DEV_ID = (() => {
+  try {
+    let v = localStorage.getItem('yeda_dev_v1');
+    if (!v) { v = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); localStorage.setItem('yeda_dev_v1', v); }
+    return v;
+  } catch(e){ return 'd0'; }
+})();
 let __pushT = null, __lastPush = '';
+/* 最近一次为了不覆盖别人而做的合并：报表页会说一句 */
+let LAST_MERGE = null;
 
 /* 口令只做「挡人」用，不加密数据。忘了默认 8888。 */
 function passKey(s){ let h = 0; s = String(s || ''); for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0; return 'p' + h; }
@@ -4901,9 +4921,9 @@ function cloudPull(){
       if (r.status === 404) return { obj:null, sha:null, at:0 };
       if (!r.ok) { const er = new Error('读取失败 ' + r.status); er.status = r.status; throw er; }
       return r.json().then(j => {
-        let obj = null, at = 0;
-        try { const p = JSON.parse(b64dec(j.content)); obj = p.db || p; at = Number(p.at) || 0; } catch(e){}
-        return { obj, sha:j.sha, at };
+        let obj = null, at = 0, dev = '';
+        try { const p = JSON.parse(b64dec(j.content)); obj = p.db || p; at = Number(p.at) || 0; dev = String(p.dev || ''); } catch(e){}
+        return { obj, sha:j.sha, at, dev };
       });
     });
 }
@@ -4933,8 +4953,9 @@ function cloudPush(tryN){
   const snap = JSON.stringify(db);
   if (snap === __lastPush && !tryN) return Promise.resolve();
   const n = Number(tryN) || 0;
-  const payload = JSON.stringify({ at: Date.now(), atText: TODAY(), db: db });
   const push = (sha) => {
+    /* 这里才拼：合并过的话要推合并后的账，不能推动手前那份 */
+    const payload = JSON.stringify({ at: Date.now(), atText: TODAY(), dev: DEV_ID, db: db });
     const body = { message: '账本 ' + TODAY() + ' ' + new Date().toTimeString().slice(0, 5), content: b64enc(payload), branch: CLOUD.branch || 'main' };
     if (sha) body.sha = sha;
     return fetch(ghUrl(), { method:'PUT', headers: ghHead(), body: JSON.stringify(body) })
@@ -4943,10 +4964,26 @@ function cloudPush(tryN){
         return r.json();
       });
   };
-  return cloudPull().then(cur => push(cur.sha)).catch(e => {
+  /* 写之前先看一眼：云端那份是不是另一台手机、在我上次同步之后写的。
+     是的话先把它的单合进来再一起推 —— 两台同时开单，谁也别把谁盖掉。 */
+  let merged = false;
+  const run = () => cloudPull().then(cur => {
+    const mineAt = Number((db.settings || {}).cloudAt) || 0;
+    if (!merged && cur && cur.obj && cur.dev && cur.dev !== DEV_ID && cur.at > mineAt + 3000) {
+      merged = true;
+      let r = { ord:0, cus:0 };
+      try { r = mergeDB(cur.obj) || r; recomputeCust(); } catch(e){}
+      saveDB(true);
+      LAST_MERGE = { at: cur.at, ord: Number(r.ord) || 0, cus: Number(r.cus) || 0, when: Date.now() };
+      CLOUD_STATE = { at: Date.now(), msg: '另一台手机也改过账本，已经合到一起' + (LAST_MERGE.ord ? ('（多出 ' + LAST_MERGE.ord + ' 单）') : '') };
+      return cloudPull().then(f2 => push(f2 && f2.sha));
+    }
+    return push(cur && cur.sha);
+  });
+  return run().catch(e => {
     /* 409 这类：别人刚写过，拉一次新的 sha 再写一遍；权限类错没必要重来 */
     if (cloudPermBad(e)) throw e;
-    return cloudPull().then(cur => push(cur.sha));
+    return run();
   }).then(() => {
     /* 先把同步时间写回去，再记「刚推过的是这一版」——不然这点时间差会让它每次都觉得账变了，白推一遍 */
     db.settings.cloudAt = Date.now(); saveDB(true);
@@ -4954,7 +4991,9 @@ function cloudPush(tryN){
     CLOUD.pending = 0; CLOUD.fail = 0; CLOUD.lastOk = Date.now();
     try { localStorage.setItem(CLOUD_KEY, JSON.stringify(CLOUD)); } catch(err){}
     cloudClearRetry();
-    CLOUD_STATE = { at: Date.now(), msg:'已同步 ' + new Date().toTimeString().slice(0, 5) };
+    if (!(LAST_MERGE && Date.now() - LAST_MERGE.when < 60000)) {
+      CLOUD_STATE = { at: Date.now(), msg:'已同步 ' + new Date().toTimeString().slice(0, 5) };
+    }
     if (ui && ui.tab === 'report') render();
   }).catch(e => {
     /* 网络抖动自动退三次：5 秒、15 秒；权限类错立刻说清楚，别让人干等 */
@@ -5040,7 +5079,7 @@ function cloudPullAsk(){
       <div class="sheet">
         <div class="sheetBar"></div>
         <div class="sheetTitle">云端有一份账本</div>
-        <div class="hint">存于 ${esc(when)}：${n} 单、${c} 位客人。要拿它怎么办？合并最安全，两边都不丢。</div>
+        <div class="hint">${__cloudDev && __cloudDev !== DEV_ID ? '另一台手机' : '这台手机上次'}在 ${esc(when)} 存过：${n} 单、${c} 位客人。要拿它怎么办？合并最安全，两边都不丢。</div>
         <button class="btn" style="margin-top:12px" onclick="cloudApply('merge')">合并进来（不丢单）</button>
         <button class="btn ghost" style="margin-top:8px;color:#8a6118" onclick="cloudApply('over')">用云端覆盖这台</button>
         <button class="btn ghost" style="margin-top:8px" onclick="closeModal()">先不动</button>
@@ -5049,7 +5088,7 @@ function cloudPullAsk(){
     __cloudObj = res.obj;
   }).catch(e => toast('读不到：' + cloudErrText(e)));
 }
-let __cloudObj = null;
+let __cloudObj = null, __cloudDev = '';
 function cloudApply(mode){
   const obj = __cloudObj; __cloudObj = null; closeModal();
   if (!obj) { toast('没读到云端的数据'); return; }
@@ -5063,7 +5102,11 @@ function cloudCheckOnOpen(){
   cloudPull().then(res => {
     if (!res.obj) { CLOUD_STATE = { at:0, msg:'云端还没有账本，第一次同步会建一份' }; return; }
     const localAt = Number(db.settings.cloudAt) || 0;
-    if (res.at > localAt + 1000) { __cloudObj = res.obj; cloudPullAsk(); }
+    if (res.at > localAt + 1000) {
+      __cloudObj = res.obj;
+      __cloudDev = res.dev || '';
+      cloudPullAsk();
+    }
     else CLOUD_STATE = { at: res.at, msg:'已是最新' };
   }).catch(e => { CLOUD_STATE = { at:0, msg:'连不上云端：' + cloudErrText(e), bad:1 }; });
 }
