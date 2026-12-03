@@ -2627,11 +2627,11 @@ function viewTrain(){
       <div class="mid">
         <div class="n1">${esc(s.name)} <span style="font-size:11px;font-weight:400;color:var(--muted)">${esc(courseKey(s.course))} <span style="color:#b9a7b2">· ${courseInfo(s.course).days} 天</span></span></div>
         ${isHold
-          ? `<div class="n2" style="white-space:normal;overflow:visible;line-height:1.6">已收 ¥${money(s.paid||0)}${dep > 0 ? `（全是定金）` : ''} · 还没开课${owe > 0 ? ' · 尾款 ¥' + money(owe) : ''}</div>
+          ? `<div class="n2" style="white-space:normal;overflow:visible;line-height:1.6">已收 ¥${money(s.paid||0)}${dep > 0 ? `（全是定金）` : ''}${Number(s.credit||0) > 0 ? `（试听 ¥${money(s.credit)} 已抵学费）` : ''} · 还没开课${owe > 0 ? ' · 尾款 ¥' + money(owe) : ''}</div>
              <div style="font-size:11px;font-weight:600;color:${holdDays >= 14 ? '#c4707f' : '#8a7f95'};margin-top:2px">${holdDays > 0 ? holdDays + ' 天前锁的位，' : ''}${holdDays >= 14 ? '太久了，问一句哪天来' : '定了日子就点右边「开课了」'} · <span style="color:#b5566f;text-decoration:underline;cursor:pointer" onclick="refundStu('${s.id}')">${Number(s.paid||0) > 0 ? '退定金' : '不来了，收回来'}</span></div>`
           : isQuit
           ? `<div class="n2" style="white-space:normal;overflow:visible;line-height:1.6">已退学${s.start ? ' · 学到第 ' + dayN + ' 天' : ''}${refunded > 0 ? ' · 退了 ¥' + money(refunded) : ' · 没收过钱'}${Number(s.paid||0) > 0 ? ' · <b>手上还留着 ¥' + money(s.paid) + '</b>' : ''} · 这单不再计入欠款</div>`
-          : `<div class="n2" style="white-space:normal;overflow:visible;line-height:1.6">第 ${dayN}/${stuTotal(s)} 天 · 已收 ¥${money(s.paid||0)}${dep > 0 ? `（其中定金 ¥${money(dep)}）` : ''}${s.status === '在读' && s.start ? ' · ' + esc(String(s.start).slice(5)) + ' 开课' : ''}${owe > 0 ? ' · <b style="color:#b3254a">欠 ¥' + money(owe) + '</b>' : ' · 已结清'}${s.status === '在读' ? ` <span style="color:#b5566f;text-decoration:underline;cursor:pointer" onclick="refundStu('${s.id}')">退学</span>` : ''}</div>
+          : `<div class="n2" style="white-space:normal;overflow:visible;line-height:1.6">第 ${dayN}/${stuTotal(s)} 天 · 已收 ¥${money(s.paid||0)}${dep > 0 ? `（其中定金 ¥${money(dep)}）` : ''}${Number(s.credit||0) > 0 ? `（试听 ¥${money(s.credit)} 已抵学费，学费合计 ¥${money(Number(s.listFee||0) || (Number(s.fee||0) + Number(s.credit||0)))})` : ''}${s.status === '在读' && s.start ? ' · ' + esc(String(s.start).slice(5)) + ' 开课' : ''}${owe > 0 ? ' · <b style="color:#b3254a">欠 ¥' + money(owe) + '</b>' : ' · 已结清'}${s.status === '在读' ? ` <span style="color:#b5566f;text-decoration:underline;cursor:pointer" onclick="refundStu('${s.id}')">退学</span>` : ''}</div>
              <div style="margin-top:6px;height:5px;border-radius:5px;background:#efeaf7;overflow:hidden"><i style="display:block;height:100%;width:${pct}%;background:linear-gradient(90deg,#a894e8,#7a63c9)"></i></div>
              ${lessonLine}
              ${s.status === '在读' ? (dayN >= stuTotal(s)
@@ -3029,6 +3029,7 @@ function openConvert(id){
   if (!l) return;
   if (l.studentId) { toast('她已经是学员了'); return; }
   const dup = (db.students||[]).find(x => l.phone && x.phone && x.phone === l.phone);
+  const tc = Math.max(0, Number(l.trialFee) || 0);
   $('#modal').innerHTML = `
   <div class="modal" onclick="if(event.target===this)closeModal()">
     <div class="sheet">
@@ -3044,8 +3045,9 @@ function openConvert(id){
       </div>
       <div class="row" style="margin-top:8px">
         <div><label class="lb">开课日</label><input class="inp" id="cv_start" type="date" value="${TODAY()}"></div>
-        <div><label class="lb">学费</label><input class="inp" id="cv_fee" type="number" value="3980"></div>
+        <div><label class="lb">${tc > 0 ? '学费（抵完试听）' : '学费'}</label><input class="inp" id="cv_fee" type="number" value="${3980 - tc}"></div>
       </div>
+      ${tc > 0 ? `<div style="font-size:11.5px;color:#6d5a8c;background:#f6f3fd;border:1px solid #e6ddf7;border-radius:10px;padding:7px 10px;margin-top:6px;line-height:1.6;white-space:normal">试听收过 ¥${money(tc)}，按 ¥3980 抵掉，这里自动填 ¥${money(3980 - tc)}。试听那笔已在当天入账，不重复记；想按原价交，把数字改回 3980。</div>` : ''}
       <div class="row">
         <div><label class="lb">这次收多少</label><input class="inp" id="cv_paid" type="number" placeholder="0"></div>
         <div><label class="lb">这笔钱算</label>
@@ -3071,11 +3073,14 @@ function saveConvert(id){
   const type = g('cv_type') || '定金';
   const sid = uid();
   const fee = Number(g('cv_fee')) || 3980;
+  // 试听那笔钱抵学费：只在她这次填的学费比 3980 低时抵，抵多少就是 3980 与所填数字的差，最多抵试听实收
+  const tc = Math.max(0, Number(l.trialFee) || 0);
+  const credit = tc > 0 && fee < 3980 ? Math.min(tc, 3980 - fee) : 0;
   const onlyDep = type === '定金' && paid < fee;
   db.students = db.students || [];
   db.students.push({ id: sid, name: g('cv_name'), phone: g('cv_phone'),
     course: on ? on.textContent.trim() : '全科班',
-    start: onlyDep ? '' : (g('cv_start') || TODAY()), fee, paid,
+    start: onlyDep ? '' : (g('cv_start') || TODAY()), fee, credit, listFee: fee + credit, paid,
     payments: paid > 0 ? [{ date: TODAY(), amount: paid, type }] : [],
     status: onlyDep ? '待开课' : '在读', holdDate: onlyDep ? TODAY() : '',
     source: g('cv_src'), note: l.note || '', leadId: l.id });
@@ -3083,7 +3088,7 @@ function saveConvert(id){
   l.studentId = sid;
   l.followDate = '';
   l.log = l.log || [];
-  l.log.push({ d: TODAY(), t: '成交转学员，' + (paid > 0 ? '收了 ' + paid + ' 元' + type : '暂未收款') });
+  l.log.push({ d: TODAY(), t: '成交转学员，' + (paid > 0 ? '收了 ' + paid + ' 元' + type : '暂未收款') + (credit > 0 ? '｜试听 ' + credit + ' 元抵学费，实缴 ' + fee : '') });
   saveDB(); closeModal(); render();
   const _cap = classCap(), _used = classUsed();
   toast('转好了，' + g('cv_name') + ' 现在是学员' + (_used > _cap ? '（楼上 ' + _used + '/' + _cap + '，满了）' : ''));
