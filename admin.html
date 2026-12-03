@@ -4369,6 +4369,9 @@ function viewReport(){
     <button class="btn ghost" style="margin-top:8px" onclick="syncIn()">② 粘贴同步码（另一台）</button>
   </div>
 
+  <div class="h2">账本自检</div>
+  ${ledgerBar()}
+
   <div class="h2">数据备份</div>
   <div class="card">
     <div class="row">
@@ -4611,6 +4614,134 @@ function mergeDB(inObj){
   return { ord: ordAdded, cus: cusAdded, ap: apAdded, tr: trAdded, ordSkip, cusSkip };
 }
 /* 合并后按订单和充值把客户的次数、金额、余额重算一遍，避免两边数不一致 */
+/* 账本自检：跑久了会不会「客户那边写着 8 次，单子只有 7 张」这种对不上。
+   只报告 + 能安全重算的一键重算，绝不猜着改金额。 */
+function ledgerCalc(){
+  const agg = {};
+  const get = id => agg[id] || (agg[id] = { visits:0, spent:0, first:'', last:'', bal:0, rc:0 });
+  const bad = [];
+  const orderIds = {}, dupIds = [];
+  const cids = {};
+  (db.customers||[]).forEach(c => { cids[c.id] = 1; });
+  (db.orders||[]).forEach(o => {
+    const amt = Number(o.amount);
+    const date = String(o.date||'');
+    if (o.id) { if (orderIds[o.id]) { if (dupIds.indexOf(o.id) < 0) dupIds.push(o.id); } else orderIds[o.id] = 1; }
+    if (!o.cid || !cids[o.cid]) bad.push({ k:'orphan', o:o });
+    if (!isFinite(amt) || amt < 0) bad.push({ k:'amount', o:o });
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) bad.push({ k:'date', o:o });
+    const a = get(o.cid);
+    a.visits++; a.spent += isFinite(amt) ? amt : 0;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      if (!a.first || date < a.first) a.first = date;
+      if (!a.last || date > a.last) a.last = date;
+    }
+    if (o.pay === '储值扣款' && isFinite(amt)) a.bal -= amt;
+  });
+  (db.recharges||[]).forEach(r => {
+    const a = get(r.cid);
+    const amt = Number(r.amount)||0, bon = Number(r.bonus)||0;
+    a.bal += amt + bon; a.rc += amt;
+  });
+  const cyc = Number(db.settings && db.settings.cycleDays) || 35;
+  const drift = [];
+  (db.customers||[]).forEach(c => {
+    const a = agg[c.id];
+    if (!a) return; /* 名下没单也没充值：老数据，不动 */
+    const items = [];
+    if ((Number(c.visits)||0) !== a.visits) items.push('次数 ' + (Number(c.visits)||0) + '→' + a.visits);
+    if (Math.abs((Number(c.totalSpent)||0) - a.spent) > 0.01) items.push('累计 ¥' + money(Number(c.totalSpent)||0) + '→¥' + money(a.spent));
+    if (a.last && c.lastVisit !== a.last) items.push('最近到店 ' + (c.lastVisit||'空') + '→' + a.last);
+    if (a.rc > 0 && Math.abs((Number(c.balance)||0) - a.bal) > 0.01) items.push('余额 ¥' + money(Number(c.balance)||0) + '→¥' + money(a.bal));
+    if (!a.rc && (Number(c.balance)||0) < -0.01) items.push('余额是负的 ¥' + money(Number(c.balance)||0));
+    if (items.length) drift.push({ c:c, a:a, items:items });
+  });
+  return { agg:agg, drift:drift, bad:bad, dupIds:dupIds, cyc:cyc };
+}
+function ledgerCheck(){
+  const r = ledgerCalc();
+  const out = [];
+  if (r.drift.length) out.push({ k:'drift', n:r.drift.length, lv:'warn',
+    t:r.drift.length + ' 位客人的台账跟单子对不上',
+    d:'名单见下面，多半是以前删单、改金额或从另一台手机合并过留下的尾巴。按单子重算一次就齐了，单子一张不动。' });
+  if (r.dupIds.length) out.push({ k:'dup', n:r.dupIds.length, lv:'warn',
+    t:r.dupIds.length + ' 组单号重复',
+    d:'同一张单被记了两遍，报表会多算钱。留最早那一张，多出来的挪进「刚删掉的单」，7 天内还能救。' });
+  const orphan = r.bad.filter(x => x.k==='orphan');
+  if (orphan.length) out.push({ k:'orphan', n:orphan.length, lv:'bad',
+    t:orphan.length + ' 张单找不到主人',
+    d:'这些单的客人档案已经不在了（可能被删过）。钱在报表里还算着，但客人页看不到，催不了她。先去「刚删掉的客人」看看能不能救回来。' });
+  const amt = r.bad.filter(x => x.k==='amount');
+  if (amt.length) out.push({ k:'amount', n:amt.length, lv:'bad',
+    t:amt.length + ' 张单金额不对',
+    d:'金额是空的、不是数字或者是负数。这种单会计进报表，把一天的营收拉歪。点下面列出单号，去客户页改掉。' });
+  const dt = r.bad.filter(x => x.k==='date');
+  if (dt.length) out.push({ k:'date', n:dt.length, lv:'bad',
+    t:dt.length + ' 张单日期不对',
+    d:'日期格式坏了（空着或不是 2026-01-01 这种），这些单进不了当月报表，等于凭空少钱。' });
+  return out;
+}
+function ledgerFixDrift(){
+  const r = ledgerCalc();
+  if (!r.drift.length) { toast('已经是对的了'); return; }
+  let n = 0;
+  r.drift.forEach(x => {
+    const c = x.c, a = x.a, cyc = r.cyc;
+    c.visits = a.visits;
+    c.totalSpent = Math.round(a.spent*100)/100;
+    if (a.first) c.firstVisit = a.first;
+    if (a.last) { c.lastVisit = a.last; c.nextDue = addDays(a.last, cyc); }
+    if (a.rc > 0) { c.balance = Math.round(a.bal*100)/100; c.rechargeTotal = Math.round(a.rc*100)/100; }
+    n++;
+  });
+  saveDB(); render();
+  toast('按单子重算好了：' + n + ' 位客人');
+}
+function ledgerFixDup(){
+  const r = ledgerCalc();
+  if (!r.dupIds.length) { toast('没有重复的单'); return; }
+  if (!confirm('把 ' + r.dupIds.length + ' 组重复的单各留一张，多出来的先进「刚删掉的单」（7 天内都能救）。要继续吗？')) return;
+  const seen = {};
+  const keep = [];
+  let moved = 0;
+  (db.orders||[]).forEach(o => {
+    if (o.id && seen[o.id]) {
+      db.trash.unshift({ o: JSON.parse(JSON.stringify(o)), at: Date.now(), who: o.name || '' });
+      moved++;
+    } else { if (o.id) seen[o.id] = 1; keep.push(o); }
+  });
+  db.trash = trashLive();
+  if (db.trash.length > TRASH_MAX) db.trash.length = TRASH_MAX;
+  db.orders = keep;
+  recomputeCust(); saveDB(); render();
+  toast('清掉 ' + moved + ' 张重复单，进「刚删掉的单」了');
+}
+function ledgerBar(){
+  const iss = ledgerCheck();
+  const nCus = (db.customers||[]).length, nOrd = (db.orders||[]).length;
+  if (!iss.length) {
+    return `<div class="card" style="background:#f3f8f3;border:1px solid #d8e8d8">
+      <div style="font-size:12.5px;font-weight:700;color:#3f6b45">账对得上</div>
+      <div style="font-size:11.5px;line-height:1.8;color:#4f6b52;margin-top:3px">${nCus} 位客人、${nOrd} 张单，每一位的到店次数、累计消费、下次该来，都跟单子一致。金额和日期也没有坏掉的。</div>
+      <button class="btn ghost mini" style="margin-top:9px" onclick="render()">再查一遍</button>
+    </div>`;
+  }
+  const fixable = iss.filter(x => x.k==='drift' || x.k==='dup');
+  return `<div class="card" style="background:#fffaf2;border:1px solid #f0dcb8">
+    <div style="font-size:13px;font-weight:700;color:#9a6a1e">查出 ${iss.length} 类对不上的地方</div>
+    ${iss.map(x => `<div style="margin-top:9px;padding-top:9px;border-top:1px dashed #f0e0c6">
+      <div style="font-size:12px;font-weight:700;color:${x.lv==='bad'?'#b3254a':'#8a6a2a'}">${x.t}</div>
+      <div style="font-size:11.5px;line-height:1.8;color:#8a7350;margin-top:2px">${x.d}</div>
+      ${x.k==='drift' ? `<div style="font-size:11px;line-height:1.85;color:#9a8a70;margin-top:4px">${ledgerCalc().drift.slice(0,4).map(d => esc(d.c.name) + '：' + d.items.join('，')).join('<br>')}${ledgerCalc().drift.length>4?'<br>还有 '+(ledgerCalc().drift.length-4)+' 位…':''}</div>` : ''}
+      ${x.k==='amount' ? `<div style="font-size:11px;line-height:1.85;color:#9a8a70;margin-top:4px">${ledgerCalc().bad.filter(b=>b.k==='amount').slice(0,4).map(b => esc(b.o.name||'没写名字') + ' · ' + esc(String(b.o.date||'没日期')) + ' · 「' + esc(String(b.o.amount)) + '」').join('<br>')}</div>` : ''}
+    </div>`).join('')}
+    <div class="row" style="margin-top:11px">
+      ${iss.some(x=>x.k==='drift') ? `<button class="btn mini" style="flex:1;margin:0" onclick="ledgerFixDrift()">按单子重算</button>` : ''}
+      ${iss.some(x=>x.k==='dup') ? `<button class="btn mini ghost" style="flex:1;margin:0" onclick="ledgerFixDup()">清掉重复单</button>` : ''}
+    </div>
+    ${fixable.length ? '' : '<div class="hint">上面这几类要你自己去客户页改，系统不替你猜金额。</div>'}
+  </div>`;
+}
 function recomputeCust(){
   const agg = {};
   const get = id => agg[id] || (agg[id] = { visits:0, spent:0, first:'', last:'', bal:0, rc:0 });
