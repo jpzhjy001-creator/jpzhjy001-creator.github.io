@@ -3172,16 +3172,52 @@ function closedArr(){
   if (!Array.isArray(db.settings.closed)) db.settings.closed = [];
   return db.settings.closed;
 }
-function isClosed(d){ return closedArr().indexOf(d) >= 0; }
+/* 每周固定休：勾了周日，以后每个周日都算店休，不用一天天标 */
+function weekOffArr(){
+  db.settings = db.settings || {};
+  if (!Array.isArray(db.settings.weekOff)) db.settings.weekOff = [];
+  return db.settings.weekOff;
+}
+/* 临时开门：固定休那天偏偏要营业（节假日、临时加单） */
+function openExArr(){
+  db.settings = db.settings || {};
+  if (!Array.isArray(db.settings.openEx)) db.settings.openEx = [];
+  return db.settings.openEx;
+}
+function toggleWeekOff(w){
+  const a = weekOffArr(), i = a.indexOf(w);
+  if (i >= 0){ a.splice(i, 1); toast('以后每周' + WK[w] + ' 都开门'); }
+  else { a.push(w); toast('以后每周' + WK[w] + ' 固定休，排班和预约都会算上'); }
+  saveDB(); render();
+}
+function isClosed(d){
+  if (openExArr().indexOf(d) >= 0) return false;
+  if (closedArr().indexOf(d) >= 0) return true;
+  return weekOffArr().indexOf(parseD(d).getDay()) >= 0;
+}
+function closedWhy(d){
+  if (closedArr().indexOf(d) >= 0) return '这天标了店休';
+  if (weekOffArr().indexOf(parseD(d).getDay()) >= 0) return '每周' + WK[parseD(d).getDay()] + '固定休';
+  return '';
+}
 function toggleClosed(d){
-  const a = closedArr();
-  const i = a.indexOf(d);
-  if (i >= 0){ a.splice(i, 1); toast(d.slice(5) + ' 改成开门了'); }
+  const a = closedArr(), i = a.indexOf(d), ex = openExArr(), j = ex.indexOf(d);
+  const weekHit = weekOffArr().indexOf(parseD(d).getDay()) >= 0;
+  /* 固定休那天：点一下就是「这天专门开门」，再点回到休 */
+  if (weekHit && i < 0){
+    if (j >= 0){ ex.splice(j, 1); toast(d.slice(5) + ' 回到每周固定休'); saveDB(); render(); return; }
+    const live = closedDayList(d);
+    ex.push(d); saveDB(); render();
+    toast(d.slice(5) + ' 这天专门开门' + (live.length ? '（已有 ' + live.length + ' 单）' : ''));
+    return;
+  }
+  if (i >= 0){ a.splice(i, 1); if (j >= 0) ex.splice(j, 1); toast(d.slice(5) + ' 改成开门了'); }
   else {
     const live = closedDayList(d);
     if (live.length && !confirm(d.slice(5) + ' 这天已经排了 ' + live.length + ' 单：' + String.fromCharCode(10)
       + live.map(x => (x.time || '') + ' ' + x.name).join(String.fromCharCode(10))
       + String.fromCharCode(10, 10) + '标成店休就得一个个回她们改时间。确定标吗？')) return;
+    if (j >= 0) ex.splice(j, 1);
     a.push(d); toast(d.slice(5) + ' 记成店休了');
   }
   saveDB(); render();
@@ -3284,7 +3320,7 @@ function dayGrid(){
   <div class="card" style="${cl ? 'background:#fdf7f9;border:1px solid #f0dce3' : ''}">
     <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;gap:8px">
       <span style="font-size:12.5px;font-weight:600;color:#3a2a31">${d.slice(5)} · 周${WK[parseD(d).getDay()]} · ${live.length} 单</span>
-      <span onclick="toggleClosed('${d}')" style="cursor:pointer;font-size:11px;white-space:nowrap;border-radius:9px;padding:3px 8px;color:${cl ? '#b5566f' : '#a8949c'};border:1px solid ${cl ? '#eec3d0' : '#f0e6ea'};background:${cl ? '#fff' : 'transparent'}">${cl ? '这天店休 · 点这里开门' : '点这里标店休'}</span>
+      <span onclick="toggleClosed('${d}')" style="cursor:pointer;font-size:11px;white-space:nowrap;border-radius:9px;padding:3px 8px;color:${cl ? '#b5566f' : '#a8949c'};border:1px solid ${cl ? '#eec3d0' : '#f0e6ea'};background:${cl ? '#fff' : 'transparent'}">${cl ? (closedWhy(d) || '这天店休') + ' · 点这里开门' : '点这里标店休'}</span>
     </div>
     <div style="display:flex;gap:3px">${cells.join('')}</div>
     <div class="hint">上午 ${am} 单 · 下午 ${pm} 单 · 晚上 ${ev} 单；${free}。${cl ? '这天店休，先别往里头排；硬要排就先点右上角开门。' : '点哪一格就把「时间」填成那个整点，接着挑客户就能加进去。'}</div>
@@ -3321,7 +3357,7 @@ function weekStrip(){
     </div>`);
   }
   const wk = db.appointments.filter(a => a.date >= st && a.date <= addDays(st, 6) && a.status !== '已取消').length;
-  const closedN = closedArr().filter(d => d >= st && d <= addDays(st, 6)).length;
+  const closedN = (() => { let n = 0; for (let i = 0; i < 7; i++) if (isClosed(addDays(st, i))) n++; return n; })();
   const capW = dayCapNum() * (7 - closedN);
   return `
   <div class="card">
@@ -3423,7 +3459,7 @@ function addAppt(){
   if (!sel || !sel.value) { toast('先添加客户'); return; }
   const c = db.customers.find(x => x.id === sel.value);
   if (!c) return;
-  if (isClosed(ui.adt) && !confirm(ui.adt.slice(5) + ' 这天标了店休，真要排进来吗？客人来了会白跑。')) return;
+  if (isClosed(ui.adt) && !confirm(ui.adt.slice(5) + ' ' + (closedWhy(ui.adt) || '这天标了店休') + '，真要排进来吗？客人来了会白跑。')) return;
   const dup = db.appointments.find(a => a.date === ui.adt && a.time === ui.atime && a.status === '待服务');
   if (dup && !confirm(ui.atime + ' 已经有 ' + dup.name + ' 了，还要再加一个吗？（两个工位可以同时做）')) return;
   db.appointments.push({
@@ -3764,7 +3800,7 @@ function apptSave(){
   const note = ($('#e_note') || {}).value || '';
   const moved = (d !== a.date || t !== a.time);
   if (moved){
-    if (isClosed(d) && !confirm(d.slice(5) + ' 这天标了店休，还要改过去吗？客人来了会白跑。')) return;
+    if (isClosed(d) && !confirm(d.slice(5) + ' ' + (closedWhy(d) || '这天标了店休') + '，还要改过去吗？客人来了会白跑。')) return;
     const busy = db.appointments.filter(x => x.id !== a.id && x.date === d && x.time === t && x.status === '待服务');
     if (busy.length >= 2 && !confirm(d.slice(5) + ' ' + t + ' 已经有 ' + busy.length + ' 单了，再加她就是第三个人（店里只有两个工位）。还要改吗？')) return;
   }
@@ -4202,6 +4238,11 @@ function viewReport(){
       <div><label class="lb">提前几天提醒</label>
         <input class="inp" type="number" value="${db.settings.remindBefore}" onchange="db.settings.remindBefore=Number(this.value)||3;saveDB();render()"></div>
     </div>
+    <label class="lb">每周哪天固定休息（点了以后每周自动算店休，不用一天天标）</label>
+    <div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:2px">
+      ${[1,2,3,4,5,6,0].map(w => `<span onclick="toggleWeekOff(${w})" style="cursor:pointer;font-size:12.5px;padding:6px 11px;border-radius:9px;border:1px solid ${weekOffArr().indexOf(w) >= 0 ? '#b5566f' : '#f0e0e6'};color:${weekOffArr().indexOf(w) >= 0 ? '#fff' : '#8a7f85'};background:${weekOffArr().indexOf(w) >= 0 ? '#b5566f' : '#fff'}">周${WK[w]}</span>`).join('')}
+    </div>
+    <div class="hint">${weekOffArr().length ? '现在固定休：每周' + weekOffArr().slice().sort((a,b) => (a || 7) - (b || 7)).map(w => WK[w]).join('、') + '。排班、能接几单、预约撞上都会按这个算。偶尔那天要开门，去那天的格子上点一下「专门开门」。' : '没勾就是不固定休，靠每天格子上那一下手动标。'}</div>
   </div>
 
   <div class="h2">开错了单怎么办</div>
@@ -5001,7 +5042,7 @@ function inboxTake(rec){
   db.appointments.push({ id: uid(), cid: c.id, name: c.name, phone: c.phone || '',
     date, time, service: rec.service || '', status:'待服务',
     note: (rec.note || '') + (refC ? (rec.note ? ' ｜ ' : '') + refC.name + ' 推荐' : '') +
-          (isClosed(date) ? ((rec.note || refC) ? ' ｜ ' : '') + '这天标了店休，要回她改时间' : ''),
+          (isClosed(date) ? ((rec.note || refC) ? ' ｜ ' : '') + (closedWhy(date) || '这天标了店休') + '，要回她改时间' : ''),
     no: rec.no || '', src:'客人自约' });
   return 'new';
 }
