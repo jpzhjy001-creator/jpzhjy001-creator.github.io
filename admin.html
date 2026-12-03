@@ -874,7 +874,7 @@ function render(){
   $('#topdate').textContent = (() => { const d = new Date(); return (d.getMonth()+1)+'月'+d.getDate()+'日 周'+WK[d.getDay()]; })();
   const view = { today:viewToday, customers:viewCustomers, bill:viewBill, appts:viewAppts, train:viewTrain, report:viewReport }[ui.tab];
   IN_RENDER = true;
-  $('#app').innerHTML = (ui.tab === 'today' ? (corruptBar() + lostBar() + awayBar() + bakNudgeBar() + inboxBar()) : '') + saveFailBar() + cloudWarnBar() + view();
+  $('#app').innerHTML = (ui.tab === 'today' ? (corruptBar() + lostBar() + awayBar() + bakNudgeBar() + inboxErrBar() + inboxBar()) : '') + saveFailBar() + cloudWarnBar() + view();
   IN_RENDER = false;
   $$('.nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === ui.tab));
   if (ui.tab === 'bill') updateBillSum();
@@ -4956,7 +4956,7 @@ function viewReport(){
     <input class="inp" id="c_itoken" type="password" value="${esc(CLOUD.inboxToken || '')}" placeholder="留空 = 用上面那个">
     <button class="btn ghost" style="margin-top:10px" onclick="cloudSave()">保存设置</button>
     <button class="btn ghost" style="margin-top:8px" onclick="inboxNow()">现在收一次</button>
-    <div class="hint">${inhReady() ? (INBOX_STATE.at ? '上次收：' + new Date(INBOX_STATE.at).toLocaleString('zh-CN') + ' · ' + (INBOX_STATE.msg || '') : '还没收过，开 App 会自动收') : '填好收单仓库和令牌，客人约的就能自己进账本。'}</div>
+    <div class="hint">${inhReady() ? (INBOX_ERR ? '上次没收成（' + new Date(INBOX_ERR_AT).toLocaleString('zh-CN') + '）：' + INBOX_ERR : (INBOX_STATE.at ? '上次收：' + new Date(INBOX_STATE.at).toLocaleString('zh-CN') + ' · ' + (INBOX_STATE.msg || '') : '还没收过，开 App 会自动收')) : '填好收单仓库和令牌，客人约的就能自己进账本。'}</div>
   </div>
 
   <div class="h2">设置</div>
@@ -5935,6 +5935,7 @@ function cloudCheckOnOpen(){
    这边开 App 就去看一眼，有新单自动排进预约，再把文件挪到 inbox/done/。
    建议单开一个空仓库专收预约：客人页上的令牌只给那个仓库，碰不到账本。 */
 let INBOX_STATE = { at:0, n:0, lead:0, msg:'' };
+let INBOX_ERR = '', INBOX_ERR_AT = 0;
 let __inboxBusy = false, __inboxNew = 0, __inboxLead = 0, __inboxAt = 0;
 function inhRepo(){
   return { owner: CLOUD.inboxOwner || CLOUD.owner,
@@ -5950,11 +5951,23 @@ function inhHead(){ return { 'Authorization':'Bearer ' + inhRepo().token, 'Accep
 function inboxList(){
   return fetch(inhUrl(inhDir()) + inhQ(), { headers: inhHead(), cache:'no-store' })
     .then(r => {
-      if (r.status === 404) return [];
       if (r.status === 401 || r.status === 403) throw new Error('收单令牌不对，或没给这个仓库的写权限');
+      if (r.status === 404) return inh404();
       if (!r.ok) throw new Error('读不到收单目录（' + r.status + '）');
       return r.json();
     }).then(a => (Array.isArray(a) ? a : []).filter(f => f.type === 'file' && /\.json$/i.test(f.name)));
+}
+function inh404(){
+  /* 收单目录为空时 GitHub 也回 404；但要先分清「仓库名写错」和「目录还是空的」，
+     不然仓库名填错了，系统会永远说「没有新单」，客人的单就悄悄丢了 */
+  const c = inhRepo();
+  return fetch('https://api.github.com/repos/' + encodeURIComponent(c.owner) + '/' + encodeURIComponent(c.repo),
+      { headers: inhHead(), cache:'no-store' })
+    .then(r => {
+      if (r.status === 401 || r.status === 403) throw new Error('收单令牌不对，或没给这个仓库的写权限');
+      if (r.ok) return [];
+      throw new Error('收单仓库找不到：' + c.owner + '/' + c.repo + '（检查仓库名和收单主人）');
+    });
 }
 function inboxGet(f){
   return fetch(inhUrl(f.path) + inhQ(), { headers: inhHead(), cache:'no-store' })
@@ -6063,6 +6076,7 @@ function inboxScan(auto){
     });
     return chain.then(() => tag);
   }).then(tag => {
+    INBOX_ERR = ''; INBOX_ERR_AT = 0;
     if (tag.n || tag.lead || tag.mv || tag.cm){
       saveDB();
       __inboxNew = tag.n; __inboxLead = tag.lead;
@@ -6091,7 +6105,8 @@ function inboxScan(auto){
     if (ui && ui.tab === 'report') render();
     return tag;
   }).catch(e => {
-    INBOX_STATE = { at:0, n:0, lead:0, msg:'收单失败：' + (e && e.message ? e.message : '网络') };
+    INBOX_ERR = (e && e.message ? e.message : '网络不通'); INBOX_ERR_AT = Date.now();
+    INBOX_STATE = { at:0, n:0, lead:0, msg:'收单失败：' + INBOX_ERR };
     if (ui && ui.tab === 'report') render();
     return { n:0, lead:0 };
   }).then(x => { __inboxBusy = false; return x; });
@@ -6099,6 +6114,16 @@ function inboxScan(auto){
 function inboxNow(){
   if (!inhReady()){ toast('先把收单仓库和令牌填上'); return; }
   toast('正在去收…'); inboxScan(false);
+}
+function inboxErrBar(){
+  if (!inhReady() || !INBOX_ERR || !INBOX_ERR_AT || Date.now() - INBOX_ERR_AT > 24 * 3600 * 1000) return '';
+  const mins = Math.max(1, Math.round((Date.now() - INBOX_ERR_AT) / 60000));
+  const when = mins >= 60 ? Math.round(mins / 60) + ' 小时' : mins + ' 分钟';
+  return `<div class="card" style="background:#fff3f3;border:1px solid #f3d2d2;padding:11px 13px" data-inbox-err="1">
+    <div style="font-size:12.5px;font-weight:700;color:#b3453f">客人自己下的单，这会儿收不进来</div>
+    <div style="font-size:11.5px;color:#8a5a56;line-height:1.75;margin-top:3px">${when}前试过一次没成功：${esc(INBOX_ERR)}<br>客人那边点「确认」照样会成功，但账本里看不到她。先点重收；还不行，让她微信发你一句，手工排上。</div>
+    <button class="btn mini" style="margin-top:8px" onclick="inboxNow()">再收一次</button>
+  </div>`;
 }
 function inboxBar(){
   if (!__inboxAt || Date.now() - __inboxAt > 3 * 3600 * 1000 || !(__inboxNew || __inboxLead)) return '';
