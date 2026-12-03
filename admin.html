@@ -744,6 +744,7 @@ let ui = {
   adt: TODAY(),
   atime: '10:00',
   amode: 'agenda',
+  amm: '',
   detail: null
 };
 
@@ -3374,9 +3375,11 @@ function toggleClosed(d){
     const live = closedDayList(d);
     ex.push(d); saveDB(); render();
     toast(d.slice(5) + ' 这天专门开门' + (live.length ? '（已有 ' + live.length + ' 单）' : ''));
+    pullBackTo(d);
     return;
   }
-  if (i >= 0){ a.splice(i, 1); if (j >= 0) ex.splice(j, 1); toast(d.slice(5) + ' 改成开门了'); statusPush(); }
+  if (i >= 0){ a.splice(i, 1); if (j >= 0) ex.splice(j, 1); toast(d.slice(5) + ' 改成开门了');
+    saveDB(); render(); pullBackTo(d); statusPush(); return; }
   else {
     const live = closedDayList(d);
     if (live.length && !confirm(d.slice(5) + ' 这天已经排了 ' + live.length + ' 单：' + String.fromCharCode(10)
@@ -3410,6 +3413,50 @@ function nextOpenDay(d, h, skipId){
   }
   return null;
 }
+/* 重新开门：之前因为店休被挪走的单，能不能挪回原来那天 */
+function pullBackList(d){
+  const k = d.slice(5);
+  return db.appointments.filter(a => a.status !== '已取消' && a.date !== d
+    && a.prevDate && String(a.prevDate).slice(0, 5) === k);
+}
+function pullBackTo(d){
+  if (isClosed(d)) return false;
+  const list = pullBackList(d);
+  if (!list.length) return false;
+  const hh = a => String(a.time || '').slice(0, 2);
+  /* 一个钟点两个工位：要一单接一单地占位，不能先把整批算完再改，否则三单同一个钟点会全挤回去 */
+  const bak = list.map(a => ({ a: a, date: a.date, prev: a.prevDate, moved: a.moved, status: a.status, log: (a.log || []).length }));
+  const done = [], no = [];
+  list.forEach(a => {
+    const h = hh(a);
+    if (h && slotNum(d, h) >= 2){ no.push(a); return; }
+    done.push({ a: a, from: a.date });
+    a.date = d;
+  });
+  if (!done.length){
+    bak.forEach(b => { b.a.date = b.date; });
+    toast(d.slice(5) + ' 重新开门了，但那个钟点两个工位都排满了，' + no.length + ' 单挪不回来');
+    return false;
+  }
+  const txt = done.map(x => (x.a.time || '') + ' ' + x.a.name + '（现在 ' + x.from.slice(5) + '）').join(String.fromCharCode(10));
+  if (!confirm(d.slice(5) + ' 重新开门了。之前从这天挪走的 ' + done.length + ' 单，要不要挪回来？'
+    + String.fromCharCode(10) + txt
+    + (no.length ? String.fromCharCode(10, 10) + '另有 ' + no.length + ' 单那个钟点已经排了人，留在原处。' : '')
+    + String.fromCharCode(10, 10) + '挪回来记得再发消息告诉她。')){
+    bak.forEach(b => { b.a.date = b.date; });
+    return false;
+  }
+  done.forEach(x => {
+    const a = x.a;
+    a.prevDate = x.from.slice(5) + ' ' + (a.time || '');
+    a.log = a.log || [];
+    a.log.push({ d: TODAY(), t: '店休取消，从 ' + x.from.slice(5) + ' 挪回 ' + d.slice(5) });
+    if (a.status === '未到店') a.status = '待服务';
+  });
+  saveDB();
+  toast('挪回 ' + done.length + ' 单到 ' + d.slice(5) + (no.length ? '，' + no.length + ' 单留在原处' : ''));
+  return true;
+}
 function moveApptNext(id){
   const a = db.appointments.find(x => x.id === id);
   if (!a) return;
@@ -3430,20 +3477,29 @@ function moveApptNext(id){
 function pushClosedDay(d){
   const list = closedDayList(d);
   if (!list.length){ toast('这天本来就没有单'); return; }
-  const plan = list.map(a => ({ a: a, nd: nextOpenDay(d, a.time, a.id) }));
-  const yes = plan.filter(p => p.nd), no = plan.filter(p => !p.nd);
-  if (!yes.length){ alert('往后两周都排不下，只能一单一单手动改。'); return; }
+  /* 改一单就落一单，下一单再算空位：否则同一个钟点的三个人会挤到同一个日子 */
+  const bak = list.map(a => ({ a: a, date: a.date, prev: a.prevDate, moved: a.moved, status: a.status, log: (a.log || []).length }));
+  const yes = [], no = [];
+  list.forEach(a => {
+    const from = a.date, nd = nextOpenDay(d, a.time, a.id);
+    if (!nd){ no.push(a); return; }
+    yes.push({ a: a, nd: nd, from: from });
+    a.date = nd;
+  });
+  if (!yes.length){ bak.forEach(b => { b.a.date = b.date; }); alert('往后两周都排不下，只能一单一单手动改。'); return; }
   const txt = yes.map(p => (p.a.time || '') + ' ' + p.a.name + ' → ' + p.nd.slice(5)).join(String.fromCharCode(10));
   if (!confirm('把 ' + d.slice(5) + ' 这 ' + yes.length + ' 单挪到：' + String.fromCharCode(10) + txt
     + (no.length ? String.fromCharCode(10, 10) + '还有 ' + no.length + ' 单找不到空位，得手动改。' : '')
-    + String.fromCharCode(10, 10) + '挪完要自己发消息告诉客人。')) return;
+    + String.fromCharCode(10, 10) + '挪完要自己发消息告诉客人。')){
+    bak.forEach(b => { b.a.date = b.date; });
+    return;
+  }
   yes.forEach(p => {
     const a = p.a;
     a.log = a.log || [];
-    a.log.push({ d: TODAY(), t: '店休顺延：从 ' + d.slice(5) + ' ' + (a.time || '') + ' 改到 ' + p.nd.slice(5) });
-    a.prevDate = a.prevDate || (d.slice(5) + ' ' + (a.time || ''));
+    a.log.push({ d: TODAY(), t: '店休顺延：从 ' + p.from.slice(5) + ' ' + (a.time || '') + ' 改到 ' + p.nd.slice(5) });
+    a.prevDate = a.prevDate || (p.from.slice(5) + ' ' + (a.time || ''));
     a.moved = (Number(a.moved) || 0) + 1;
-    a.date = p.nd;
     if (a.status === '未到店') a.status = '待服务';
   });
   saveDB(); render();
@@ -3535,6 +3591,94 @@ function weekStrip(){
     <div class="hint">点哪一天就跳到那天排班。一格写「空」的那天，是想办法把人约过去的日子。</div>
   </div>`;
 }
+/* 整月日历：按手机日历「我的-月」的样子，一格一天，点上头的小条就进那天 */
+function ammKey(){
+  if (ui.amm) return ui.amm;
+  return String(ui.adt || TODAY()).slice(0,7);
+}
+function monthShift(k){
+  const mm = ammKey();
+  let y = Number(mm.slice(0,4)), m = Number(mm.slice(5,7)) + k;
+  y += Math.floor((m - 1) / 12);
+  m = ((m - 1) % 12 + 12) % 12 + 1;
+  ui.amm = y + '-' + (m < 10 ? '0' : '') + m;
+  render();
+}
+function openDay(d){
+  ui.adt = d;
+  ui.amm = String(d).slice(0,7);
+  ui.amode = 'agenda';
+  ui.tab = 'appts';
+  window.scrollTo(0, 0);
+  render();
+}
+function monthCal(){
+  const mm = ammKey();
+  const y = Number(mm.slice(0,4)), mo = Number(mm.slice(5,7));
+  const first = mm + '-01';
+  const st = weekStart(first);
+  const dim = new Date(y, mo, 0).getDate();
+  const off = diffDays(st, first);
+  const weeks = Math.ceil((off + dim) / 7);
+  const t = TODAY();
+  const byDay = {};
+  db.appointments.forEach(a => {
+    if (a.status === '已取消') return;
+    (byDay[a.date] = byDay[a.date] || []).push(a);
+  });
+  Object.keys(byDay).forEach(k => byDay[k].sort((a, b) => String(a.time || '').localeCompare(String(b.time || ''))));
+  const cells = [];
+  for (let i = 0; i < weeks * 7; i++){
+    const d = addDays(st, i);
+    const n = Number(d.slice(8));
+    const inM = d.slice(0,7) === mm;
+    const list = byDay[d] || [];
+    const cl = isClosed(d);
+    const isT = d === t;
+    const sel = d === ui.adt;
+    const bg = cl ? '#f8f5f6' : (sel ? '#fdf3f6' : '#fff');
+    const pills = list.slice(0, 2).map(a => {
+      const dn = a.status === '已完成';
+      const label = (dn ? '✓' : '') + svcShort(a.service) + String(a.time || '').slice(0,5);
+      return `<div style="font-size:8.5px;line-height:1.5;border-radius:4px;padding:0 3px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:${dn ? '#f3e2e8' : '#b5566f'};color:${dn ? '#ab8d97' : '#fff'};${dn ? 'text-decoration:line-through' : ''}">${esc(label)}</div>`;
+    }).join('');
+    const more = list.length > 2 ? `<div style="font-size:8px;color:#b6a6ad;margin-top:1px">还有 ${list.length - 2} 单</div>` : '';
+    const numSt = isT
+      ? 'display:inline-flex;width:17px;height:17px;border-radius:50%;background:#b5566f;color:#fff;align-items:center;justify-content:center;font-size:10.5px;font-weight:700'
+      : 'font-size:11.5px;font-weight:700;color:' + (inM ? '#3a2a31' : '#cfc3c8');
+    cells.push(`<div onclick="openDay('${d}')" style="cursor:pointer;min-width:0;min-height:70px;padding:3px 2px 4px;background:${bg};border-right:1px solid #f4edf0;border-bottom:1px solid #f4edf0">
+      <div style="display:flex;align-items:center;justify-content:space-between;padding:0 1px">
+        <span style="${numSt}">${n}</span>
+        <span style="font-size:8.5px;color:${cl ? '#b5566f' : '#bcaeb4'};white-space:nowrap">${cl ? '休' : (list.length ? list.length + '单' : '')}</span>
+      </div>
+      ${pills}${more}
+    </div>`);
+  }
+  const mon = db.appointments.filter(a => String(a.date).slice(0,7) === mm && a.status !== '已取消');
+  const md = mon.filter(a => a.status === '已完成').length;
+  let restN = 0, emptyN = 0, busiest = 0, busyDay = '';
+  for (let i = 0; i < dim; i++){
+    const d = mm + '-' + (i + 1 < 10 ? '0' : '') + (i + 1);
+    if (isClosed(d)){ restN++; continue; }
+    const c = (byDay[d] || []).length;
+    if (!c) emptyN++;
+    if (c > busiest){ busiest = c; busyDay = d; }
+  }
+  const wkHead = ['一','二','三','四','五','六','日'].map((w, i) =>
+    `<div style="text-align:center;font-size:10.5px;padding:4px 0;color:${i === 6 ? '#c4707f' : '#a8949c'}">${w}</div>`).join('');
+  return `
+  <div class="card" style="padding:8px 10px 10px">
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px">
+      <span onclick="monthShift(-1)" style="cursor:pointer;font-size:16px;color:#a8949c;padding:2px 10px;line-height:1">‹</span>
+      <span style="font-size:13.5px;font-weight:700;color:#3a2a31">${y} 年 ${mo} 月
+        <span onclick="ui.amm='';openDay('${t}')" style="cursor:pointer;font-size:10.5px;font-weight:400;color:#b5566f;border:1px solid #f0d3da;border-radius:9px;padding:1px 6px;margin-left:5px">回今天</span></span>
+      <span onclick="monthShift(1)" style="cursor:pointer;font-size:16px;color:#a8949c;padding:2px 10px;line-height:1">›</span>
+    </div>
+    <div style="display:grid;grid-template-columns:repeat(7,minmax(0,1fr));border-top:1px solid #f4edf0">${wkHead}</div>
+    <div style="display:grid;grid-template-columns:repeat(7,minmax(0,1fr));border-left:1px solid #f4edf0">${cells.join('')}</div>
+    <div class="hint" style="margin-top:8px">这个月 ${mon.length} 单，做完 ${md} 单${restN ? '，店休 ' + restN + ' 天' : ''}${emptyN ? '，空着 ' + emptyN + ' 天' : ''}${busiest >= dayCapNum() ? '；' + busyDay.slice(5) + ' 排了 ' + busiest + ' 单，已经排满' : ''}。点哪一天就进那天的清单。</div>
+  </div>`;
+}
 /* 同一时间段挤了几单：两个工位，第三单就坐不下 */
 function clashList(d){
   const m = {};
@@ -3591,7 +3735,18 @@ function agendaCard(){
       <span class="agTime">${esc(a.time.slice(0,5))}</span>
     </div>`;
   }).join('') : '<div class="empty">这天还空着，点下面「添加事项」排第一个</div>';
+  const closed = isClosed(d);
+  const cw = closed ? closedWhy(d) : '';
+  const moveN = db.appointments.filter(a => a.date === d && a.status !== '已取消' && a.status !== '已完成').length;
+  const closedBox = closed ? `<div style="margin:2px 0 10px;padding:10px 12px;border-radius:12px;background:#fdf1f3;border:1px solid #f3d9df">
+      <div style="font-size:12.5px;color:#a8445c;font-weight:600">${cw ? esc(cw) : '这天标了店休'}</div>
+      <div style="font-size:11.5px;color:#98747f;line-height:1.7;margin-top:3px">${moveN ? '还有 ' + moveN + ' 单没处理，客人那天来了会扑空。' : '这天没有单，客人页那天也已经灰掉、约不上。'}</div>
+      <div style="display:flex;gap:8px;margin-top:8px">
+        ${moveN ? `<button class="btn mini" style="background:#b5566f;color:#fff;white-space:nowrap" onclick="pushClosedDay('${d}')">全部往后挪</button>` : ''}
+        <button class="btn mini ghost" style="color:#b5566f;border-color:#f0d3da;white-space:nowrap" onclick="toggleClosed('${d}')">这天照常开门</button>
+      </div></div>` : '';
   return `<div class="card" style="padding:8px 12px 12px">
+    ${closedBox}
     ${rows}
     <button class="agAdd" onclick="jumpAdd()">+ 添加事项</button>
     <div style="font-size:11px;color:#a3959c;line-height:1.8;margin-top:8px">${list.length ? `这天 ${list.length} 单，做完 ${done} 单${live.length ? '，还差 ' + live.length + ' 单' : '，全做完了'}` : ''}　点左边的圈就是打勾，点名字能改时间。</div>
@@ -3657,9 +3812,10 @@ function viewAppts(){
     <div class="agSeg">
       <button class="${ui.amode === 'agenda' ? 'on' : ''}" onclick="ui.amode='agenda';render()">清单</button>
       <button class="${ui.amode === 'board' ? 'on' : ''}" onclick="ui.amode='board';render()">排班</button>
+      <button class="${ui.amode === 'month' ? 'on' : ''}" onclick="ui.amode='month';ui.amm=String(ui.adt).slice(0,7);render()">月历</button>
     </div>
   </div>
-  ${ui.amode === 'agenda' ? agendaCard() : dayGrid()}
+  ${ui.amode === 'month' ? monthCal() : (ui.amode === 'agenda' ? agendaCard() : dayGrid())}
   ${clashHTML}
   <div class="card" id="addCard">
     <div class="row">
