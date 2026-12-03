@@ -746,6 +746,7 @@ let ui = {
   amode: 'agenda',
   amm: '',
   astaff: '',
+  ahands: 1,
   asvc: '',
   detail: null
 };
@@ -3558,25 +3559,44 @@ function staffOf(a){
 }
 function apptDur(a){ return Number(a.dur) || svcMin(a.service); }
 function apptRange(a){ const s = hhmm2min(a.time); return { s: s, e: s + apptDur(a) }; }
+/* 这单占几个人：普通一单占一个工位；「两个人一起做」（比如手和脚同时开）两个工位都占着 */
+function apptHands(a){ return Number(a && a.hands) === 2 ? 2 : 1; }
+function apptUsesStaff(a, staff){
+  if (apptHands(a) === 2) return true;
+  return staffOf(a) === staff;
+}
 /* 这个美甲师在 [s,e) 这段里有没有活 */
 function staffBusy(staff, d, s, e, skipId){
   return db.appointments
-    .filter(a => a.date === d && a.status !== '已取消' && staffOf(a) === staff && a.id !== skipId)
+    .filter(a => a.date === d && a.status !== '已取消' && a.id !== skipId && apptUsesStaff(a, staff))
     .map(a => { const r = apptRange(a); return { s: r.s, e: r.e, name: a.name }; })
     .filter(r => r.s < e && r.e > s).sort((x, y) => x.s - y.s);
 }
-/* 从 fromMin 起、这个美甲师做 durMin 分钟，最早几点能开工 */
-function nextFreeFor(staff, d, fromMin, durMin, skipId){
+/* 从 fromMin 起、做 durMin 分钟，最早几点能开工。hands=2 时要两个人都空 */
+function nextFreeFor(staff, d, fromMin, durMin, skipId, hands){
+  const need = Number(hands) === 2 ? staffList() : [staff];
   let t = Math.max(fromMin, hhmm2min('10:00'));
-  const list = db.appointments
-    .filter(a => a.date === d && a.status !== '已取消' && staffOf(a) === staff && a.id !== skipId)
-    .map(apptRange).sort((x, y) => x.s - y.s);
-  for (let guard = 0; guard < 40; guard++){
-    const hit = list.find(r => r.s < t + durMin && r.e > t);
-    if (!hit) break;
-    t = hit.e;
+  const lists = need.map(st => db.appointments
+    .filter(a => a.date === d && a.status !== '已取消' && a.id !== skipId && apptUsesStaff(a, st))
+    .map(apptRange).sort((x, y) => x.s - y.s));
+  for (let guard = 0; guard < 60; guard++){
+    let jump = 0;
+    lists.forEach(list => {
+      const hit = list.find(r => r.s < t + durMin && r.e > t);
+      if (hit && hit.e > jump) jump = hit.e;
+    });
+    if (!jump) break;
+    t = jump;
   }
   return t;
+}
+/* 两个人是不是都空着 */
+function bothFree(d, s, e, skipId){
+  return staffList().every(st => !staffBusy(st, d, s, e, skipId).length);
+}
+/* 这个点谁手上空着（可以接新单的人） */
+function whoFreeAt(d, s, e, skipId){
+  return staffList().filter(st => !staffBusy(st, d, s, e, skipId).length);
 }
 /* 一个钟点里谁在忙 */
 function slotBusyStaff(d, h){
@@ -3612,7 +3632,7 @@ function dayGrid(){
   const am = seg(10,11), pm = seg(12,17), ev = seg(18,20);
   /* 每个美甲师下一个能接单的空档：按她手上那单做完的时间往后推 */
   const freeLine = staffList().map(st => {
-    const list = db.appointments.filter(x => x.date === d && x.status !== '已取消' && staffOf(x) === st)
+    const list = db.appointments.filter(x => x.date === d && x.status !== '已取消' && apptUsesStaff(x, st))
       .map(apptRange).sort((p,q) => p.s - q.s);
     const last = list[list.length - 1];
     const t0 = nextFreeFor(st, d, hhmm2min('10:00'), 120);
@@ -3766,7 +3786,7 @@ function clashList(d){
   const out = [];
   staffList().forEach(st => {
     const rs = db.appointments
-      .filter(a => a.date === d && a.status !== '已取消' && staffOf(a) === st)
+      .filter(a => a.date === d && a.status !== '已取消' && apptUsesStaff(a, st))
       .map(a => { const r = apptRange(a); return { id: a.id, name: a.name, s: r.s, e: r.e }; })
       .sort((x, y) => x.s - y.s);
     for (let i = 1; i < rs.length; i++){
@@ -3819,7 +3839,7 @@ function agendaCard(){
       <button class="agChk${isDone ? ' on' : ''}" onclick="toggleDone('${a.id}')">${isDone ? '✓' : ''}</button>
       <div class="agMid" onclick="apptEdit('${a.id}')">
         <div class="agT">${esc(svcShort(a.service))}${esc(a.time.slice(0,5))} ${esc(a.name)}${note}${a.moved ? ' <span style="font-size:10px;color:#c4707f;font-weight:400">改过</span>' : ''}</div>
-        <div class="agS">${esc(a.service || '没写项目')} · ${esc(staffOf(a))} 做到 ${min2hhmm(hhmm2min(a.time) + apptDur(a))}${canc ? ' · ' + esc(a.status) : ''}${isDone ? ' · 已完成' : ''}</div>
+        <div class="agS">${esc(a.service || '没写项目')} · ${apptHands(a) === 2 ? '两人一起' : esc(staffOf(a))} 做到 ${min2hhmm(hhmm2min(a.time) + apptDur(a))}${canc ? ' · ' + esc(a.status) : ''}${isDone ? ' · 已完成' : ''}</div>
       </div>
       ${a.status === '待服务' ? `<button class="btn mini" style="white-space:nowrap" onclick="billFromAppt('${a.id}')">开单</button>` : ''}
       <span class="agTime">${esc(a.time.slice(0,5))}</span>
@@ -3878,7 +3898,7 @@ function viewAppts(){
       <div class="av" style="background:#f4f0ff;color:#7a63c9">${esc(a.time.slice(0,5))}</div>
       <div class="mid" style="cursor:pointer" onclick="apptEdit('${a.id}')">
         <div class="n1">${esc(a.name)}${a.moved ? ` <span class="tag warn" style="font-size:10px;padding:1px 5px">改过${a.moved > 1 ? ' ' + a.moved : ''}</span>` : ''}</div>
-        <div class="n2">${esc(a.service||'未填项目')} · ${esc(staffOf(a))} 做到 ${min2hhmm(hhmm2min(a.time) + apptDur(a))}${a.note ? ' · ' + esc(a.note) : ''}${(a.status === '待服务' && a.date >= _t) ? ' ' + confChip(a) : ''}</div>
+        <div class="n2">${esc(a.service||'未填项目')} · ${apptHands(a) === 2 ? '两人一起' : esc(staffOf(a))} 做到 ${min2hhmm(hhmm2min(a.time) + apptDur(a))}${a.note ? ' · ' + esc(a.note) : ''}${(a.status === '待服务' && a.date >= _t) ? ' ' + confChip(a) : ''}</div>
       </div>
       ${a.status === '待服务' ? `<button class="btn mini" style="white-space:nowrap;margin-right:6px" onclick="billFromAppt('${a.id}')">开单</button>` : ''}
       <span class="tag ${a.status === '已完成' ? 'ok' : (a.status === '已取消' || a.status === '未到店') ? 'bad' : 'warn'}"
@@ -3917,9 +3937,16 @@ function viewAppts(){
     <label class="lb">客户</label>
     <select class="inp" id="a_cust">${custOpts || '<option value="">先添加客户</option>'}</select>
     <label class="lb">项目 / 备注</label>
-    <input class="inp" id="a_svc" placeholder="如：单色甲 奶茶色 / 延长甲" oninput="ui.asvc=this.value;refreshSlotHint()">
+    <input class="inp" id="a_svc" value="${esc(ui.asvc || '')}" placeholder="如：单色甲 奶茶色 / 延长甲" oninput="ui.asvc=this.value;refreshSlotHint()">
     <label class="lb">谁做</label>
-    <select class="inp" id="a_staff" onchange="ui.astaff=this.value;refreshSlotHint()">${staffList().map(st => `<option value="${esc(st)}"${(ui.astaff || staffList()[0]) === st ? ' selected' : ''}>${esc(st)}</option>`).join('')}</select>
+    <select class="inp" id="a_staff" onchange="ui.astaff=this.value;refreshSlotHint()">
+      <option value=""${!ui.astaff ? ' selected' : ''}>谁空谁上（推荐）</option>
+      ${staffList().map(st => `<option value="${esc(st)}"${ui.astaff === st ? ' selected' : ''}>${esc(st)} 固定做</option>`).join('')}
+    </select>
+    <label style="display:flex;align-items:center;gap:7px;margin-top:10px;font-size:12.5px;color:#5a4a51">
+      <input type="checkbox" id="a_hands" onchange="ui.ahands=this.checked?2:1;refreshSlotHint()"${Number(ui.ahands) === 2 ? ' checked' : ''} style="width:16px;height:16px">
+      <span>两个人一起做（手和脚同时开这种，两个工位都占着）</span>
+    </label>
     <div id="slotHint" style="margin-top:8px">${slotHintHTML()}</div>
     <button class="btn" style="margin-top:12px" onclick="addAppt()">+ 加进这天排班</button>
   </div>
@@ -3945,48 +3972,98 @@ function addAppt(){
   if (!c) return;
   if (isClosed(ui.adt) && !confirm(ui.adt.slice(5) + ' ' + (closedWhy(ui.adt) || '这天标了店休') + '，真要排进来吗？客人来了会白跑。')) return;
   const svc = ($('#a_svc') || {}).value || '';
-  const st = ui.astaff || staffList()[0];
   const dur = svcMin(svc);
+  const hands = Number(ui.ahands) === 2 ? 2 : 1;
+  let want = ui.astaff || '';
+  let st = want || staffList()[0];
   let start = hhmm2min(ui.atime), end = start + dur;
-  const busy = staffBusy(st, ui.adt, start, end);
-  if (busy.length){
-    const b = busy[busy.length - 1];
-    const next = nextFreeFor(st, ui.adt, start, dur);
-    const other = staffList().find(s => s !== st && !staffBusy(s, ui.adt, start, end).length);
-    if (!confirm(st + ' 手上那单是 ' + b.name + '，要到 ' + min2hhmm(b.e) + ' 才做完，' + ui.atime + ' 这单接不上。'
-      + String.fromCharCode(10, 10)
-      + (other ? '另一个美甲师 ' + other + ' 这会儿空着，也可以换她做。' + String.fromCharCode(10) : '')
-      + '点确定＝把这单排到她最早的 ' + min2hhmm(next) + '；点取消＝先不加。')) return;
-    ui.atime = min2hhmm(next);
-    start = hhmm2min(ui.atime); end = start + dur;
+
+  if (hands === 2){
+    /* 两个人一起做：要两个工位同时空出来 */
+    const nx = nextFreeFor(st, ui.adt, start, dur, null, 2);
+    if (nx > start){
+      const who = staffList().join(' + ');
+      if (!confirm(who + ' 这个点都腾不出来（有人手上还有单）。两人一起做最早只能到 ' + min2hhmm(nx) + '，排过去吗？')) return;
+      ui.atime = min2hhmm(nx);
+      start = nx; end = start + dur;
+    }
+    if (!want) st = staffList()[0];
+  } else if (want){
+    /* 指定了人：她忙就往后推 */
+    const busy = staffBusy(want, ui.adt, start, end);
+    if (busy.length){
+      const b = busy[busy.length - 1];
+      const next = nextFreeFor(want, ui.adt, start, dur);
+      const other = staffList().find(s => s !== want && !staffBusy(s, ui.adt, start, end).length);
+      if (!confirm(want + ' 手上那单是 ' + b.name + '，要到 ' + min2hhmm(b.e) + ' 才做完，' + ui.atime + ' 这单接不上。'
+        + String.fromCharCode(10, 10)
+        + (other ? other + ' 这会儿空着；' : '')
+        + '点确定＝排到 ' + min2hhmm(next) + '；点取消＝先不加。')) return;
+      ui.atime = min2hhmm(next);
+      start = hhmm2min(ui.atime); end = start + dur;
+    }
+    st = want;
+  } else {
+    /* 谁空谁上：有人空就直接上，两个都忙就挑最早的那个 */
+    const free = whoFreeAt(ui.adt, start, end);
+    if (free.length){
+      st = free[0];
+    } else {
+      const cand = staffList().map(s => ({ s: s, t: nextFreeFor(s, ui.adt, start, dur) })).sort((a, b) => a.t - b.t)[0];
+      if (!confirm('这个点两个人都还在做上一单。最早 ' + min2hhmm(cand.t) + '（' + cand.s + '）能接，排过去吗？')) return;
+      st = cand.s;
+      ui.atime = min2hhmm(cand.t);
+      start = cand.t; end = start + dur;
+    }
   }
+
   db.appointments.push({
     id: uid(), cid: c.id, name: c.name, phone: c.phone || '',
-    date: ui.adt, time: ui.atime, service: svc, staff: st, dur: dur,
+    date: ui.adt, time: ui.atime, service: svc, staff: st, dur: dur, hands: hands,
     status: '待服务', note: ''
   });
   ui.asvc = '';
-  ui.atime = min2hhmm(end);   /* 这个人的下一单，最早就是这单做完的点 */
+  ui.atime = min2hhmm(end);   /* 下一单最早就是这单做完的点 */
   saveDB(); render();
-  toast(st + ' 这单 ' + min2hhmm(start) + '–' + min2hhmm(end) + '，下一单最早 ' + min2hhmm(end));
+  toast((hands === 2 ? '两个人一起做 ' : st + ' ') + min2hhmm(start) + '–' + min2hhmm(end) + '，下一单最早 ' + min2hhmm(end));
 }
 /* 填单时当场告诉老板：这个人从几点到几点在做，下一单最早几点 */
 function slotHintHTML(){
-  const st = ui.astaff || staffList()[0];
   const d = ui.adt;
   if (isClosed(d)) return `<div class="hint" style="color:#b5566f;line-height:1.8">这天标了店休，真要排就点上面那张卡右上角先开门。</div>`;
   const svc = ui.asvc || '';
   const dur = svcMin(svc);
+  const hands = Number(ui.ahands) === 2 ? 2 : 1;
+  const pre = ui.astaff || '';
+  const st = pre || staffList()[0];
   const start = hhmm2min(ui.atime || '10:00'), end = start + dur;
-  const busy = staffBusy(st, d, start, end);
-  const next = nextFreeFor(st, d, start, dur);
   const durTxt = dur % 60 === 0 ? (dur / 60) + ' 小时' : dur + ' 分钟';
-  if (busy.length){
-    const b = busy[busy.length - 1];
-    return `<div class="hint" style="color:#b5566f;line-height:1.85">${esc(st)} 手上那单（${esc(b.name)}）到 ${min2hhmm(b.e)} 才做完，${min2hhmm(start)} 接不上。这单最早 <b>${min2hhmm(next)}</b>。
-      <span onclick="ui.atime='${min2hhmm(next)}';render()" style="cursor:pointer;border:1px solid #eec3d0;border-radius:9px;padding:2px 8px;margin-left:3px;background:#fff;white-space:nowrap">排到 ${min2hhmm(next)}</span></div>`;
+  const btn = (t) => `<span onclick="ui.atime='${min2hhmm(t)}';render()" style="cursor:pointer;border:1px solid #eec3d0;border-radius:9px;padding:2px 8px;margin-left:3px;background:#fff;white-space:nowrap">排到 ${min2hhmm(t)}</span>`;
+
+  if (hands === 2){
+    const nx = nextFreeFor(st, d, start, dur, null, 2);
+    if (nx > start){
+      return `<div class="hint" style="color:#b5566f;line-height:1.85">两个人一起做，得两个工位同时空：这个点腾不出来。最早 <b>${min2hhmm(nx)}</b>。${btn(nx)}</div>`;
+    }
+    return `<div class="hint" style="line-height:1.85">两个人一起做：${min2hhmm(start)}–${min2hhmm(end)}（约 ${durTxt}）两个工位都占着；下一单最早 <b>${min2hhmm(end)}</b>。</div>`;
   }
-  return `<div class="hint" style="line-height:1.85">${esc(st)} ${min2hhmm(start)}–${min2hhmm(end)} 空着（这单约 ${durTxt}）；做完她下一单最早 <b>${min2hhmm(Math.max(next, end))}</b>。</div>`;
+  if (pre){
+    const busy = staffBusy(pre, d, start, end);
+    if (busy.length){
+      const b = busy[busy.length - 1];
+      const next = nextFreeFor(pre, d, start, dur);
+      const other = staffList().find(s => s !== pre && !staffBusy(s, d, start, end).length);
+      return `<div class="hint" style="color:#b5566f;line-height:1.85">${esc(pre)} 手上那单（${esc(b.name)}）到 ${min2hhmm(b.e)} 才做完，${min2hhmm(start)} 接不上。${other ? other + ' 这会儿空着。' : ''}这单最早 <b>${min2hhmm(next)}</b>。${btn(next)}</div>`;
+    }
+    const next = Math.max(nextFreeFor(pre, d, start, dur), end);
+    return `<div class="hint" style="line-height:1.85">${esc(pre)} ${min2hhmm(start)}–${min2hhmm(end)} 空着（这单约 ${durTxt}）；做完她下一单最早 <b>${min2hhmm(next)}</b>。</div>`;
+  }
+  const free = whoFreeAt(d, start, end);
+  if (free.length){
+    return `<div class="hint" style="line-height:1.85">这个点 ${free.join('、')} 空着，这单派 ${free[0]}（${min2hhmm(start)}–${min2hhmm(end)}，约 ${durTxt}）；做完她下一单最早 <b>${min2hhmm(Math.max(nextFreeFor(free[0], d, start, dur), end))}</b>。</div>`;
+  }
+  const cand = staffList().map(s => ({ s: s, t: nextFreeFor(s, d, start, dur) })).sort((a, b) => a.t - b.t)[0];
+  return `<div class="hint" style="color:#b5566f;line-height:1.85">这个点两个人都还在做上一单，最早 <b>${min2hhmm(cand.t)}</b> 才有空位（${esc(cand.s)}）。${btn(cand.t)}</div>`;
 }
 function refreshSlotHint(){
   const el = document.getElementById('slotHint');
@@ -4141,13 +4218,13 @@ function importApptText(t){
   }
   const dupT = db.appointments.find(a => a.date === date && a.time === time && a.status === '待服务');
   if (dupT && !confirm(date + ' ' + time + ' 已经有 ' + dupT.name + ' 了，这条还要排进去吗？')) return;
-  /* 谁做：先看这个点谁手上没活，两个都占着就照排、提醒一句 */
+  /* 谁做：先看这个点谁手上没活，两个都占着就把这单排到最早有空的那个人 */
   const need = svcMin(service), st0 = hhmm2min(time);
-  const freeSt = staffList().find(s => !staffBusy(s, date, st0, st0 + need).length);
-  const pickSt = freeSt || staffList()[0];
+  const freeSt = whoFreeAt(date, st0, st0 + need)[0];
+  const pickSt = freeSt || staffList().map(s => ({ s: s, t: nextFreeFor(s, date, st0, need) })).sort((a, b) => a.t - b.t)[0].s;
   const clashMsg = freeSt ? '' : '（这个点两个人手上都有单，客人来了得等）';
   db.appointments.push({ id: uid(), cid: c.id, name: c.name, phone: c.phone || '',
-    date, time, service, staff: pickSt, dur: need, status:'待服务', note: note || '', no: no || '' });
+    date, time, service, staff: pickSt, dur: need, hands: 1, status:'待服务', note: note || '', no: no || '' });
   saveDB();
   ui.adt = date;
   render();
@@ -4324,6 +4401,10 @@ function apptEdit(id){
       <input class="inp" id="e_svc" value="${esc(a.service || '')}" placeholder="如：单色甲 奶茶色" oninput="refreshEditHint()">
       <label class="lb">谁做</label>
       <select class="inp" id="e_staff" onchange="refreshEditHint()">${staffList().map(st => `<option value="${esc(st)}"${staffOf(a) === st ? ' selected' : ''}>${esc(st)}</option>`).join('')}</select>
+      <label style="display:flex;align-items:center;gap:7px;margin-top:10px;font-size:12.5px;color:#5a4a51">
+        <input type="checkbox" id="e_hands" onchange="refreshEditHint()"${apptHands(a) === 2 ? ' checked' : ''} style="width:16px;height:16px">
+        <span>两个人一起做（两个工位都占着）</span>
+      </label>
       <div id="editHint" style="margin-top:8px">${editHintHTML(a.id)}</div>
       <label class="lb">备注</label>
       <input class="inp" id="e_note" value="${esc(a.note || '')}" placeholder="她想说的、你要记的">
@@ -4344,17 +4425,22 @@ function apptSave(){
   const svc = ($('#e_svc') || {}).value || '';
   const note = ($('#e_note') || {}).value || '';
   const st = ($('#e_staff') || {}).value || staffOf(a);
+  const hands = ($('#e_hands') || {}).checked ? 2 : 1;
   const dur = svcMin(svc);
   let fin = t;
   if (d !== a.date || t !== a.time || svc !== (a.service || '') || st !== staffOf(a)){
     if (isClosed(d) && !confirm(d.slice(5) + ' ' + (closedWhy(d) || '这天标了店休') + '，还要改过去吗？客人来了会白跑。')) return;
-    const clash = staffBusy(st, d, hhmm2min(t), hhmm2min(t) + dur, a.id);
+    const s0 = hhmm2min(t), e0 = s0 + dur;
+    const clash = hands === 2
+      ? staffList().flatMap(x => staffBusy(x, d, s0, e0, a.id).map(r => Object.assign({ who: x }, r)))
+      : staffBusy(st, d, s0, e0, a.id);
     if (clash.length){
       const b = clash[clash.length - 1];
-      const next = nextFreeFor(st, d, hhmm2min(t), dur, a.id);
-      const other = staffList().find(s => s !== st && !staffBusy(s, d, hhmm2min(t), hhmm2min(t) + dur, a.id).length);
-      if (!confirm(st + ' 那天手上还有 ' + b.name + '，做到 ' + min2hhmm(b.e) + '，' + t + ' 这单接不上。'
-        + (other ? '（' + other + ' 这会儿空着，可以换她做）' : '')
+      const next = nextFreeFor(st, d, s0, dur, a.id, hands);
+      const other = staffList().find(s => s !== st && !staffBusy(s, d, s0, e0, a.id).length);
+      if (!confirm((hands === 2 ? '两个人一起做，可有人手上还有活：' : st + ' 那天手上还有 ')
+        + (b.who && b.who !== st ? b.who + ' ' : '') + b.name + '，做到 ' + min2hhmm(b.e) + '，' + t + ' 这单接不上。'
+        + (hands === 2 ? '' : (other ? '（' + other + ' 这会儿空着，可以换她做）' : ''))
         + '\n点确定＝改到 ' + min2hhmm(next) + '；点取消＝先不改。')) return;
       fin = min2hhmm(next);
     }
@@ -4363,8 +4449,8 @@ function apptSave(){
   a.log = a.log || [];
   const from = a.date.slice(5) + ' ' + (a.time || '');
   if (moved) a.log.push({ d: TODAY(), t: '从 ' + from + ' 改到 ' + d.slice(5) + ' ' + fin });
-  else if (svc !== (a.service || '') || note !== (a.note || '') || st !== staffOf(a)) a.log.push({ d: TODAY(), t: '改了项目/备注/谁做' });
-  a.date = d; a.time = fin; a.service = svc; a.note = note; a.staff = st; a.dur = dur;
+  else if (svc !== (a.service || '') || note !== (a.note || '') || st !== staffOf(a) || hands !== apptHands(a)) a.log.push({ d: TODAY(), t: '改了项目/备注/谁做' });
+  a.date = d; a.time = fin; a.service = svc; a.note = note; a.staff = st; a.dur = dur; a.hands = hands;
   if (moved){
     a.prevDate = a.prevDate || from;
     a.moved = (Number(a.moved) || 0) + 1;
@@ -4374,7 +4460,7 @@ function apptSave(){
   ui.adt = d;
   ui.amm = String(d).slice(0,7);
   render();
-  toast((moved ? '改到 ' + d.slice(5) + ' ' + fin : '改好了') + '；' + st + ' 这单做到 ' + min2hhmm(hhmm2min(fin) + dur));
+  toast((moved ? '改到 ' + d.slice(5) + ' ' + fin : '改好了') + '；' + (hands === 2 ? '两个人一起' : st) + ' 这单做到 ' + min2hhmm(hhmm2min(fin) + dur));
 }
 /* 改单时也当场算：这个人这会忙不忙、这单做到几点 */
 function editHintHTML(skipId){
@@ -4385,10 +4471,17 @@ function editHintHTML(skipId){
   const svc = svcEl ? svcEl.value : ((a && a.service) || '');
   const stEl = $('#e_staff');
   const st = (stEl ? stEl.value : '') || staffOf(a);
+  const handsEl = $('#e_hands');
+  const hands = handsEl ? (handsEl.checked ? 2 : 1) : apptHands(a);
   const dur = svcMin(svc);
   const start = hhmm2min(t), end = start + dur;
-  const busy = staffBusy(st, d, start, end, skipId);
   const durTxt = dur % 60 === 0 ? (dur / 60) + ' 小时' : dur + ' 分钟';
+  if (hands === 2){
+    const nx = nextFreeFor(st, d, start, dur, skipId, 2);
+    if (nx > start) return `<div class="hint" style="color:#b5566f;line-height:1.85">两个人一起做，这个点两个工位凑不齐，最早 ${min2hhmm(nx)}。</div>`;
+    return `<div class="hint" style="line-height:1.85">两个人一起做：${min2hhmm(start)}–${min2hhmm(end)}（约 ${durTxt}），两个工位都占着，之后最早 ${min2hhmm(end)}。</div>`;
+  }
+  const busy = staffBusy(st, d, start, end, skipId);
   if (busy.length){
     const b = busy[busy.length - 1];
     return `<div class="hint" style="color:#b5566f;line-height:1.85">${esc(st)} 手上 ${esc(b.name)} 那单到 ${min2hhmm(b.e)} 才做完，${t} 接不上。</div>`;
@@ -5812,9 +5905,9 @@ function inboxTake(rec){
     refC.refCount = (Number(refC.refCount) || 0) + 1;
   }
   const _need = svcMin(rec.service || ''), _s0 = hhmm2min(time);
-  const _pick = staffList().find(s => !staffBusy(s, date, _s0, _s0 + _need).length) || staffList()[0];
+  const _pick = whoFreeAt(date, _s0, _s0 + _need)[0] || staffList().map(s => ({ s: s, t: nextFreeFor(s, date, _s0, _need) })).sort((a, b) => a.t - b.t)[0].s;
   db.appointments.push({ id: uid(), cid: c.id, name: c.name, phone: c.phone || '',
-    date, time, service: rec.service || '', staff: _pick, dur: _need, status:'待服务',
+    date, time, service: rec.service || '', staff: _pick, dur: _need, hands: 1, status:'待服务',
     note: (rec.note || '') + (refC ? (rec.note ? ' ｜ ' : '') + refC.name + ' 推荐' : '') +
           (isClosed(date) ? ((rec.note || refC) ? ' ｜ ' : '') + (closedWhy(date) || '这天标了店休') + '，要回她改时间' : ''),
     no: rec.no || '', src:'客人自约' });
