@@ -14,7 +14,7 @@ jobs:
       - name: pull-pages
         run: |
           curl -fsSL "https://aka.doubaocdn.com/s/iKGQkwVBms" -o index.html
-          curl -fsSL "https://aka.doubaocdn.com/s/40hiP3RgcD" -o admin.html
+          curl -fsSL "https://aka.doubaocdn.com/s/WUUYSO7hOn" -o admin.html
           : > .nojekyll
           ls -l index.html admin.html
       - name: push-back
