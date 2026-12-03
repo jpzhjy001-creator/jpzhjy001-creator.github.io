@@ -4136,6 +4136,7 @@ function viewReport(){
 
   <div class="h2">云端兜底 <span class="more">${cloudReady() ? (CLOUD_STATE.msg || '已配置') : '没配就只存这台手机'}</span></div>
   <div class="card">
+    ${cloudHealth()}
     <div class="hint" style="margin-top:0">填好以后，每次开完单过十几秒，账本会自动存一份到你自己那个仓库里；换手机、手机丢了，拉回来就行。令牌只存在这台手机里，不写进网页。</div>
     <div class="hint" style="color:#6d5a8c;background:#f6f3fd;border:1px solid #e6ddf7;border-radius:10px;padding:8px 10px;line-height:1.6">不想一格一格填：把「主人/仓库名/令牌」这三样按顺序粘到下面一格，点一下自动填好。</div>
     <input class="inp" id="c_quick" placeholder="比如 jpzhjy001-creator/yeda-data/ghp_xxxx">
@@ -4148,14 +4149,14 @@ function viewReport(){
     <input class="inp" id="c_branch" value="${esc(CLOUD.branch || 'main')}" placeholder="main">
     <label class="lb">记账文件在仓库里的路径</label>
     <input class="inp" id="c_path" value="${esc(CLOUD.path || 'data/shop.json')}" placeholder="data/shop.json">
-    <label class="lb">访问令牌（只给这个仓库的写权限）</label>
-    <input class="inp" id="c_token" type="password" value="${esc(CLOUD.token)}" placeholder="github_pat_...">
+    <label class="lb">访问令牌</label>
+    <input class="inp" id="c_token" type="password" value="" placeholder="${CLOUD.token ? ('已经存好（末尾 ' + esc(String(CLOUD.token).slice(-4)) + '），不换就留空') : '粘一串 ghp_ 或 github_pat_ 开头的'}">
     <div class="row" style="margin-top:10px">
       <button class="btn" onclick="cloudSave()">保存设置</button>
     </div>
     <button class="btn ghost" style="margin-top:8px" onclick="cloudNow()">现在同步一次</button>
     <button class="btn ghost" style="margin-top:8px" onclick="cloudPullAsk()">从云端拉下来看看</button>
-    <div class="hint">${cloudReady() ? '上次同步：' + (CLOUD_STATE.at ? new Date(CLOUD_STATE.at).toLocaleString('zh-CN') : '还没同步过') : '没配之前，账只在这台手机的浏览器里，靠上面「导出备份」保命。'}</div>
+    ${CLOUD.token ? '<button class="btn ghost" style="margin-top:8px;color:#a8354a" onclick="cloudForget()">这台手机断开云端</button>' : ''}
   </div>
 
   <div class="h2">客人自己约的 <span class="more">${inhReady() ? (INBOX_STATE.msg || '开门就会去收') : '先把上面云端配上'}</span></div>
@@ -4685,10 +4686,28 @@ function kbAdapt(){
 /* ========== 自建站版：进门前一道口令 + 云端兜底 ========== */
 const CLOUD_KEY = 'yeda_cloud_v1', UNLOCK_KEY = 'yeda_unlock_v1';
 let CLOUD = { owner:'', repo:'', branch:'main', path:'data/shop.json', token:'',
-  inboxOwner:'', inboxRepo:'', inboxBranch:'main', inboxDir:'inbox', inboxToken:'' };
+  inboxOwner:'', inboxRepo:'', inboxBranch:'main', inboxDir:'inbox', inboxToken:'',
+  pending:0, fail:0, failAt:0, lastOk:0, expire:'2027-12-02' };
 try { const c = JSON.parse(localStorage.getItem(CLOUD_KEY) || 'null'); if (c && typeof c === 'object') CLOUD = Object.assign(CLOUD, c); } catch(e){}
 function cloudSaveCfg(o){ CLOUD = Object.assign(CLOUD, o || {}); try { localStorage.setItem(CLOUD_KEY, JSON.stringify(CLOUD)); } catch(e){ toast('这台手机不让存设置'); } }
 function cloudReady(){ return !!(CLOUD.owner && CLOUD.repo && CLOUD.token); }
+/* 令牌哪天到期：到期前提前喊，别等真断了才发现 */
+function cloudExpireDays(){
+  if (!CLOUD.expire) return null;
+  const t = Date.parse(String(CLOUD.expire) + 'T23:59:59');
+  if (!t) return null;
+  return Math.ceil((t - Date.now()) / 86400000);
+}
+function cloudHealth(){
+  if (!cloudReady()) return `<div class="hint" style="margin-top:0;color:#8a6118;background:#fdf6e9;border:1px solid #f0e0c0;border-radius:10px;padding:8px 10px;line-height:1.6">还没配：账只在这台手机上，靠下面「导出备份」保命。</div>`;
+  const last = Number(CLOUD.lastOk) || Number(db && db.settings && db.settings.cloudAt) || 0;
+  let ln = last ? ('上次存到云端：' + esc(new Date(last).toLocaleString('zh-CN'))) : '还没存成功过';
+  if (CLOUD.pending) ln += ' · <b>有改动还没存上，开门或联网会自动补</b>';
+  let box = `<div style="font-size:12px;color:${CLOUD.pending ? '#8a6118' : '#3f7a52'};background:${CLOUD.pending ? '#fdf6e9' : '#f1f8f3'};border:1px solid ${CLOUD.pending ? '#f0e0c0' : '#d6ecdc'};border-radius:10px;padding:8px 10px;line-height:1.7">${ln}</div>`;
+  const d = cloudExpireDays();
+  if (d !== null && d <= 45) box += `<div style="font-size:12px;color:#a8354a;background:#fdf1f4;border:1px solid #f3d7de;border-radius:10px;padding:8px 10px;line-height:1.7;margin-top:6px">令牌${d < 0 ? '已经过期' : ('还有 ' + d + ' 天到期')}（${esc(CLOUD.expire)}）。到期前来这页把新令牌粘进去点保存，账本不断。</div>`;
+  return box;
+}
 let CLOUD_STATE = { at:0, msg:'' };
 let __pushT = null, __lastPush = '';
 
@@ -4733,8 +4752,7 @@ function cloudPull(){
   return fetch(ghUrl() + '?ref=' + encodeURIComponent(CLOUD.branch || 'main') + '&t=' + Date.now(), { headers: ghHead(), cache:'no-store' })
     .then(r => {
       if (r.status === 404) return { obj:null, sha:null, at:0 };
-      if (r.status === 401 || r.status === 403) throw new Error('令牌不对或没权限');
-      if (!r.ok) throw new Error('读取失败 ' + r.status);
+      if (!r.ok) { const er = new Error('读取失败 ' + r.status); er.status = r.status; throw er; }
       return r.json().then(j => {
         let obj = null, at = 0;
         try { const p = JSON.parse(b64dec(j.content)); obj = p.db || p; at = Number(p.at) || 0; } catch(e){}
@@ -4742,30 +4760,73 @@ function cloudPull(){
       });
     });
 }
-function cloudPush(){
+/* 把 GitHub 的洋文错码翻成一句人话：老板娘看到就知道下一步干什么 */
+function cloudErrText(e){
+  const s = e && Number(e.status);
+  if (s === 401) return '令牌失效了（过期或已删）。去 GitHub 重做一把，粘进来就行';
+  if (s === 403) return '这把令牌没这个仓库的写权限，检查令牌范围';
+  if (s === 404) return '找不到这个仓库或文件，仓库名是不是写错了';
+  if (s === 422) return '仓库暂时没接住这份写入，等会儿自动再试';
+  if (!navigator.onLine) return '这台手机现在没联网，等有网自动补';
+  return '没连上云端（' + ((e && e.message) || '网络') + '）';
+}
+function cloudPermBad(e){ const s = e && Number(e.status); return s === 401 || s === 403 || s === 404; }
+function cloudFail(e){
+  CLOUD.fail = (Number(CLOUD.fail) || 0) + 1;
+  CLOUD.failAt = Date.now();
+  CLOUD.pending = cloudReady() ? 1 : 0;
+  try { localStorage.setItem(CLOUD_KEY, JSON.stringify(CLOUD)); } catch(err){}
+  CLOUD_STATE = { at:0, msg: cloudErrText(e), bad:1 };
+  if (ui && ui.tab === 'report') render();
+}
+let __retryT = null;
+function cloudClearRetry(){ if (__retryT) { clearTimeout(__retryT); __retryT = null; } }
+function cloudPush(tryN){
   if (!cloudReady()) return Promise.resolve();
   const snap = JSON.stringify(db);
-  if (snap === __lastPush) return Promise.resolve();
+  if (snap === __lastPush && !tryN) return Promise.resolve();
+  const n = Number(tryN) || 0;
   const payload = JSON.stringify({ at: Date.now(), atText: TODAY(), db: db });
   const push = (sha) => {
     const body = { message: '账本 ' + TODAY() + ' ' + new Date().toTimeString().slice(0, 5), content: b64enc(payload), branch: CLOUD.branch || 'main' };
     if (sha) body.sha = sha;
     return fetch(ghUrl(), { method:'PUT', headers: ghHead(), body: JSON.stringify(body) })
-      .then(r => { if (!r.ok) throw new Error('写入失败 ' + r.status); return r.json(); });
+      .then(r => {
+        if (!r.ok) { const er = new Error('写入失败 ' + r.status); er.status = r.status; throw er; }
+        return r.json();
+      });
   };
   return cloudPull().then(cur => push(cur.sha)).catch(e => {
-    /* 409：别人刚写过，拉一次新的 sha 再写一遍 */
+    /* 409 这类：别人刚写过，拉一次新的 sha 再写一遍；权限类错没必要重来 */
+    if (cloudPermBad(e)) throw e;
     return cloudPull().then(cur => push(cur.sha));
   }).then(() => {
     /* 先把同步时间写回去，再记「刚推过的是这一版」——不然这点时间差会让它每次都觉得账变了，白推一遍 */
     db.settings.cloudAt = Date.now(); saveDB(true);
     __lastPush = JSON.stringify(db);
+    CLOUD.pending = 0; CLOUD.fail = 0; CLOUD.lastOk = Date.now();
+    try { localStorage.setItem(CLOUD_KEY, JSON.stringify(CLOUD)); } catch(err){}
+    cloudClearRetry();
     CLOUD_STATE = { at: Date.now(), msg:'已同步 ' + new Date().toTimeString().slice(0, 5) };
     if (ui && ui.tab === 'report') render();
   }).catch(e => {
-    CLOUD_STATE = { at: 0, msg:'同步失败：' + (e && e.message ? e.message : '网络') };
-    if (ui && ui.tab === 'report') render();
+    /* 网络抖动自动退三次：5 秒、15 秒；权限类错立刻说清楚，别让人干等 */
+    if (!cloudPermBad(e) && n < 2){
+      const wait = n === 0 ? 5000 : 15000;
+      CLOUD_STATE = { at:0, msg:'这次没连上，' + (wait / 1000) + ' 秒后自己再试一次', bad:1 };
+      if (ui && ui.tab === 'report') render();
+      cloudClearRetry();
+      __retryT = setTimeout(() => { __retryT = null; cloudPush(n + 1); }, wait);
+      return;
+    }
+    cloudFail(e);
   });
+}
+/* 上次没推上去：开门后、或手机刚连上网，自己补一次，不用人管 */
+function cloudRetrySoon(){
+  if (!cloudReady() || !CLOUD.pending) return;
+  cloudClearRetry();
+  __retryT = setTimeout(() => { __retryT = null; cloudPush(1); }, 4000);
 }
 function cloudSchedule(){
   if (!cloudReady()) return;
@@ -4774,15 +4835,28 @@ function cloudSchedule(){
 }
 function cloudSave(){
   const g = id => (document.getElementById(id) || {}).value || '';
+  /* 令牌格平时是空的（只在本地存着，不往页面里印）：留空 = 不改，免得一保存就把钥匙冲掉 */
+  const tk = g('c_token').trim(), itk = g('c_itoken').trim();
   cloudSaveCfg({ owner:g('c_owner').trim(), repo:g('c_repo').trim(), branch:(g('c_branch').trim() || 'main'),
-                 path:g('c_path').trim() || 'data/shop.json', token:g('c_token').trim(),
+                 path:g('c_path').trim() || 'data/shop.json', token:tk || CLOUD.token,
                  inboxRepo:g('c_irepo').trim(), inboxBranch:(g('c_ibranch').trim() || 'main'),
-                 inboxDir:(g('c_idir').trim() || 'inbox'), inboxToken:g('c_itoken').trim(),
+                 inboxDir:(g('c_idir').trim() || 'inbox'), inboxToken:itk || CLOUD.inboxToken,
                  inboxOwner:g('c_iowner').trim() });
   __lastPush = '';
   toast(cloudReady() ? '存好了，正在试一次同步' : '还差仓库或令牌');
   render();
   if (cloudReady()) cloudPush();
+}
+/* 这台手机不再存钥匙：手机要送人、卖掉、或者觉得令牌可能漏了，点这里 */
+function cloudForget(){
+  if (!confirm('会把这台手机里存的仓库地址和令牌都清掉，账本本身不动。确定？')) return;
+  cloudClearRetry();
+  CLOUD.token = ''; CLOUD.inboxToken = ''; CLOUD.pending = 0; CLOUD.fail = 0;
+  try { localStorage.setItem(CLOUD_KEY, JSON.stringify(CLOUD)); } catch(e){}
+  __lastPush = '';
+  CLOUD_STATE = { at:0, msg:'这台手机已经断开云端' };
+  toast('钥匙已清掉，这台手机不再往云端写');
+  render();
 }
 function cloudNow(){
   if (!cloudReady()) { toast('先把仓库和令牌填上'); return; }
@@ -4826,7 +4900,7 @@ function cloudPullAsk(){
       </div>
     </div>`;
     __cloudObj = res.obj;
-  }).catch(e => toast('读不到：' + (e.message || '网络')));
+  }).catch(e => toast('读不到：' + cloudErrText(e)));
 }
 let __cloudObj = null;
 function cloudApply(mode){
@@ -4844,7 +4918,7 @@ function cloudCheckOnOpen(){
     const localAt = Number(db.settings.cloudAt) || 0;
     if (res.at > localAt + 1000) { __cloudObj = res.obj; cloudPullAsk(); }
     else CLOUD_STATE = { at: res.at, msg:'已是最新' };
-  }).catch(e => { CLOUD_STATE = { at:0, msg:'连不上云端：' + (e.message || '网络') }; });
+  }).catch(e => { CLOUD_STATE = { at:0, msg:'连不上云端：' + cloudErrText(e), bad:1 }; });
 }
 
 
@@ -4999,6 +5073,12 @@ function startApp(){
   kbAdapt();
   AWAY = awayScan();
   if (typeof cloudCheckOnOpen === 'function') setTimeout(cloudCheckOnOpen, 800);
+  /* 上次没推上去的：开门后自己补一次；手机中途连上网也补 */
+  if (typeof cloudRetrySoon === 'function') setTimeout(cloudRetrySoon, 1200);
+  if (!window.__netHook){
+    window.__netHook = 1;
+    window.addEventListener('online', () => { if (cloudReady() && CLOUD.pending) cloudPush(1); });
+  }
   render();
   /* 每天第一份自动备份：等页面画完再存，别抢首屏 */
   if (typeof autoBakRun === 'function') setTimeout(autoBakRun, 2200);
