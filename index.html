@@ -901,7 +901,7 @@ var picked = { service:'单色甲（含建构）¥118', date:'', time:'' };
    走 Google 云端中转：钥匙只存在云端脚本里，这个页面里没有任何令牌，
    谁都能看这份源码，也拿不到后台。中转地址也可以在站点 data/inbox.json
    里用 {"relay":"..."} 覆盖。没有网络时退回「把这句话发给店主」。 */
-var RELAY = 'https://script.google.com/macros/s/AKfycbxh4Qf88aKiIKnkovEF011fSrmgBHd8bpbMGh17_2Dv7R95GxXCI0LHrc_nBBfmyw/exec';
+var RELAY = 'https://yeda-relay-hsyxmcdorg.cn-hangzhou.fcapp.run';
 function inboxReady(){ return !!RELAY; }
 (function(){
   if (typeof fetch !== 'function') return;
