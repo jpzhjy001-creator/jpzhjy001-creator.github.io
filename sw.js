@@ -1,5 +1,5 @@
 /* 野田美甲 · 门店管理：只为了让图标能装到桌面 + 断网也能打开外壳 */
-const CACHE = 'yeda-admin-v6';
+const CACHE = 'yeda-admin-v5';
 self.addEventListener('install', function(){ self.skipWaiting(); });
 self.addEventListener('activate', function(e){
   e.waitUntil(caches.keys().then(function(ks){
