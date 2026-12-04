@@ -885,7 +885,7 @@ function render(){
   $('#topdate').textContent = (() => { const d = new Date(); return (d.getMonth()+1)+'月'+d.getDate()+'日 周'+WK[d.getDay()]; })();
   const view = { today:viewToday, customers:viewCustomers, bill:viewBill, appts:viewAppts, train:viewTrain, report:viewReport }[ui.tab];
   IN_RENDER = true;
-  $('#app').innerHTML = (ui.tab === 'today' ? (corruptBar() + lostBar() + awayBar() + bakNudgeBar() + inboxErrBar() + relayBar() + inboxBar() + notiBar() + pwaHint()) : '') + saveFailBar() + cloudWarnBar() + view();
+  $('#app').innerHTML = (ui.tab === 'today' ? (corruptBar() + lostBar() + awayBar() + bakNudgeBar() + inboxErrBar() + relayBar() + inboxBar() + notiBar() + pwaHint() + wxBar()) : '') + saveFailBar() + cloudWarnBar() + view();
   IN_RENDER = false;
   $$('.nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === ui.tab));
   if (ui.tab === 'bill') updateBillSum();
@@ -989,7 +989,7 @@ function viewToday(){
       <div class="av" style="background:#f4f0ff;color:#7a63c9">${esc(a.time.slice(0,5))}</div>
       <div class="mid" style="cursor:pointer" onclick="apptEdit('${a.id}')">
         <div class="n1">${esc(a.name)} <span style="font-size:12px;color:var(--muted);font-weight:400">${esc(a.service||'')}</span></div>
-        <div class="n2">${a.status === '已完成' ? '✓ 已完成' : '待服务'}${a.moved ? ' · 改过' + a.moved + '次' : ''}</div>
+        <div class="n2">${a.status === '已完成' ? '✓ 已完成' : '待服务'}${a.moved ? ' · 改过 ' + (Number(a.moved) || 1) + ' 次' : ''}</div>
       </div>
       ${a.status === '已完成' ? '<span class="tag ok">已完成</span>'
         : `<button class="btn mini" style="white-space:nowrap" onclick="billFromAppt('${a.id}')">开单</button><span class="tag warn" onclick="doneAppt('${a.id}')" style="cursor:pointer">点此完成</span>`}
@@ -3997,7 +3997,7 @@ function viewAppts(){
     <div class="item">
       <div class="av" style="background:#f4f0ff;color:#7a63c9">${esc(a.time.slice(0,5))}</div>
       <div class="mid" style="cursor:pointer" onclick="apptEdit('${a.id}')">
-        <div class="n1">${esc(a.name)}${a.moved ? ` <span class="tag warn" style="font-size:10px;padding:1px 5px">改过${a.moved > 1 ? ' ' + a.moved : ''}</span>` : ''}</div>
+        <div class="n1">${esc(a.name)}${a.moved ? ` <span class="tag warn" style="font-size:10px;padding:1px 5px">改过${(Number(a.moved) || 1) > 1 ? ' ' + Number(a.moved) : ''}</span>` : ''}</div>
         <div class="n2">${esc(a.service||'未填项目')} · ${apptHands(a) === 2 ? '两人一起' : esc(staffOf(a))} 做到 ${min2hhmm(hhmm2min(a.time) + apptDur(a))}${a.note ? ' · ' + esc(a.note) : ''}${(a.status === '待服务' && a.date >= _t) ? ' ' + confChip(a) : ''}</div>
       </div>
       ${a.status === '待服务' ? `<button class="btn mini" style="white-space:nowrap;margin-right:6px" onclick="billFromAppt('${a.id}')">开单</button>` : ''}
@@ -6084,7 +6084,7 @@ function inboxTake(rec){
     if (_mvFree.length && _a.staff && _mvFree.indexOf(_a.staff) < 0) _a.staff = _mvFree[0];
     if (!_mvFree.length && !_a.staff) _a.staff = staffList()[0];
     _a.prevDate = _a.date;
-    _a.moved = true;
+    _a.moved = (Number(_a.moved) || 0) + 1;
     _a.date = _nd;
     _a.time = _nt;
     if (_mvFit){
@@ -6284,6 +6284,108 @@ function pwaHint(){
 }
 function pwaDone(){ try { localStorage.setItem('yeda_pwa_v1', '1'); } catch(e){} if (ui) render(); }
 
+/* ---------- 客人一约，微信里也来一条 ---------- */
+/* 手机弹通知得页面开着；微信这一条是补的：页面在后台、甚至被系统清了，只要手机能上网，
+   微信里照样收得到。走的是「推送服务商」，老板娘扫个码关注一下就行，不装 App。 */
+const WX_KEY = 'yeda_wx_v1';
+function wxGet(){ try { return String(localStorage.getItem(WX_KEY) || ''); } catch(e){ return ''; } }
+function wxKind(k){
+  k = String(k || '').trim();
+  if (/^https?:\/\//i.test(k)) return 'url';
+  if (/^(SCT|sctp)/i.test(k)) return 'serverchan';
+  if (/^[0-9a-f]{32}$/i.test(k)) return 'pushplus';
+  return '';
+}
+function wxWho(k){
+  const t = wxKind(k);
+  if (t === 'url') return /qyapi\.weixin/i.test(k) ? '企业微信机器人' : '自建地址';
+  if (t === 'serverchan') return 'Server酱';
+  if (t === 'pushplus') return 'PushPlus';
+  return '认不出';
+}
+function wxAsk(){
+  const k = wxGet();
+  const v = prompt('把微信推送的口令粘进来（PushPlus 是 32 位字符，Server酱 以 SCT 开头；企业微信机器人可以用地址）。\n粘完点确定，下次客人一约，微信里就来一条。', k);
+  if (v === null) return;
+  const t = wxKind(v);
+  if (!v.trim()){ try { localStorage.removeItem(WX_KEY); } catch(e){} toast('微信提醒关掉了'); if (ui) render(); return; }
+  if (!t){ toast('这个口令认不出来：PushPlus 是 32 位字符，Server酱 以 SCT 开头'); return; }
+  try { localStorage.setItem(WX_KEY, v.trim()); } catch(e){}
+  toast('记下了：走' + wxWho(v));
+  if (ui) render();
+  wxPush('野田美甲 · 微信提醒开好了', '客人一约，这条微信里就来一条。' + wxStamp());
+}
+function wxPush(title, body){
+  const k = wxGet();
+  const t = wxKind(k);
+  if (!t) return Promise.resolve(false);
+  let p = null;
+  try {
+    if (t === 'pushplus'){
+      p = fetch('https://www.pushplus.plus/send', { method:'POST', headers:{ 'Content-Type':'application/json' },
+        body: JSON.stringify({ token:k, title:title, content:body, template:'txt' }) });
+    } else if (t === 'serverchan'){
+      p = fetch('https://sctapi.ftqq.com/' + encodeURIComponent(k) + '.send', { method:'POST',
+        headers:{ 'Content-Type':'application/x-www-form-urlencoded;charset=UTF-8' },
+        body: 'title=' + encodeURIComponent(title) + '&desp=' + encodeURIComponent(body) });
+    } else {
+      p = fetch(k, { method:'POST', headers:{ 'Content-Type':'application/json' },
+        body: JSON.stringify({ msgtype:'text', text:{ content: title + '\n' + body } }) });
+    }
+  } catch(e){ return Promise.resolve(false); }
+  return p.then(r => r.text().then(tx => {
+    let j = null; try { j = JSON.parse(tx); } catch(e){}
+    const ok = !!(r.ok && (!j || j.code === 200 || j.errno === 0 || j.errcode === 0 || j.Code === 0));
+    if (!ok){
+      WX_ERR = '微信没发出去（' + (j && (j.msg || j.message || j.errmsg) ? (j.msg || j.message || j.errmsg) : 'HTTP ' + r.status) + '）';
+      WX_ERR_AT = Date.now();
+    } else { WX_ERR = ''; WX_ERR_AT = 0; }
+    return ok;
+  })).catch(e => {
+    WX_ERR = '微信没发出去（' + (e && e.message ? e.message : '网络不通') + '）';
+    WX_ERR_AT = Date.now();
+    return false;
+  });
+}
+function wxStamp(){
+  const d = new Date(), p = n => String(n).replace(/^(\d)$/, '0$1');
+  return p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+}
+let WX_ERR = '', WX_ERR_AT = 0;
+function wxOnInbox(tag, list){
+  if (!wxKind(wxGet())) return;
+  const bits = [];
+  (list || []).slice(0, 5).forEach(function(a){
+    const svc = String(a.service || '').replace(/（[^）]*）/g, '').replace(/\s*¥.*$/, '');
+    bits.push((a.name || '客人') + ' ' + String(a.date || '').slice(5) + ' ' + String(a.time || '') + (svc ? ' ' + svc : ''));
+  });
+  if (tag.mv) bits.push(tag.mv + ' 条改期');
+  if (tag.cm) bits.push(tag.cm + ' 条取消');
+  if (tag.lead) bits.push(tag.lead + ' 条培训咨询');
+  const head = tag.n ? ('新预约 ' + tag.n + ' 条') : '店里来消息了';
+  wxPush('野田美甲 · ' + head, (bits.join('\n') || '打开看一眼') + '\n\n' + wxStamp());
+}
+function wxBar(){
+  if (!inhReady()) return '';
+  const k = wxGet();
+  if (k && wxKind(k)){
+    if (!WX_ERR || Date.now() - WX_ERR_AT > 12 * 3600 * 1000) return '';
+    return `<div class="card" style="background:#fff6e8;border:1px solid #f0dcb8;padding:10px 13px" data-wx-bar="1">
+      <div style="font-size:12px;color:#8a6a2f;line-height:1.7">${esc(WX_ERR)}。微信这条先不通，手机通知照旧。</div>
+      <button class="btn mini ghost" style="margin-top:6px" onclick="wxAsk()">换个口令</button>
+    </div>`;
+  }
+  if (localStorage.getItem(WX_KEY + '_no') === '1') return '';
+  return `<div class="card" style="background:#f2fff6;border:1px solid #cfe9d8;padding:10px 13px" data-wx-bar="1">
+    <div style="font-size:12px;font-weight:700;color:#2f7a4d">页面关着也想收到？让微信提醒一声</div>
+    <div style="font-size:11.5px;color:#4f7a61;line-height:1.75;margin-top:3px">手机通知要页面开着才响。微信这条是补的：手机能上网就收得到，页面关了也算。要先在推送服务上关注一个公众号、拿个口令。</div>
+    <div style="margin-top:7px;display:flex;gap:8px">
+      <button class="btn mini" style="margin-top:0" onclick="wxAsk()">粘口令开通</button>
+      <button class="btn mini ghost" style="margin-top:0" onclick="wxNo()">先不用</button>
+    </div>
+  </div>`;
+}
+function wxNo(){ try { localStorage.setItem(WX_KEY + '_no', '1'); } catch(e){} if (ui) render(); }
 /* ---------- 客人手机往店里递单的那条通道，通不通 ---------- */
 /* 客人点「发送」是先发给中转，再由中转写进收单仓库。中转停了（欠费、下线），
    客人那边看着像「没发出去」，店里这边收单照样正常——所以得单独探一下这条通道。 */
@@ -6358,6 +6460,7 @@ function inboxScan(auto){
       if (_fitN) _bits.push(_fitN + ' 条时间撞了，得回她一句');
       toast(_bits.join('、'));
       notiOnInbox(tag, (db.appointments || []).filter(a => !_hadIds[a.id]));
+      wxOnInbox(tag, (db.appointments || []).filter(a => !_hadIds[a.id]));
     }
     if (tag.n || tag.lead || tag.mv || tag.cm){
       const _m = [];
