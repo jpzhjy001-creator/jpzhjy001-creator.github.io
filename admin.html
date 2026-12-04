@@ -1819,6 +1819,15 @@ function openCustomer(id, draft){
   </div>`;
 }
 
+/* 手机号比对：空格、横杠、+86 都不算差别；少于 7 位不认（怕拿空号互撞） */
+function phoneKey(ph){ let k = String(ph==null?'':ph).replace(/[^0-9]/g, '');
+  if (k.length === 13 && k.slice(0,2) === '86') k = k.slice(2);   /* 存成 +86 或 86 开头的也算同一个号 */
+  return k; }
+function phoneMatches(ph){
+  const k = phoneKey(ph);
+  if (k.length < 7) return [];
+  return (db.customers || []).filter(x => phoneKey(x.phone) === k);
+}
 function saveCustomer(id){
   const g = k => ($('#'+k) ? $('#'+k).value.trim() : '');
   const data = {
@@ -1836,6 +1845,13 @@ function saveCustomer(id){
     db.customers[idx] = next;
     if (changed) pushCustHist(id, before, 'edit');
   } else {
+    const samePh = phoneMatches(data.phone)[0];
+    if (samePh && !confirm('这个手机号已经是「' + samePh.name + '」的了（来过 ' + (Number(samePh.visits)||0) + ' 次）。\n\n'
+        + '是同一个人：点「取消」，去她的档案里改\n'
+        + '确实是另一个人（家人共用号）：点「确定」照建')) {
+      toast('没建，去「' + samePh.name + '」的档案里改');
+      return;
+    }
     db.customers.push(Object.assign({
       id, firstVisit:'', lastVisit:'', visits:0, totalSpent:0, nextDue:''
     }, data));
@@ -2512,9 +2528,18 @@ function submitBill(){
     const name = ($('#b_name')||{}).value ? $('#b_name').value.trim() : '';
     const phone = ($('#b_phone')||{}).value ? $('#b_phone').value.trim() : '';
     if (!name) { toast('新客户姓名不能空'); return; }
-    c = { id: uid(), name, phone, shape:'', color:'', source:'', pref:'', note:'', birthday:'',
-          balance:0, firstVisit: TODAY(), lastVisit:'', visits:0, totalSpent:0, nextDue:'' };
-    db.customers.push(c);
+    /* 同手机号还当新客开：会把一个人拆成两份档案，银卡折扣、到店次数、次卡、储值全对不上 */
+    const samePh = phoneMatches(phone).filter(x => x.id !== b.cid)[0];
+    if (samePh && !b._dupOk && confirm('这个手机号是「' + samePh.name + '」的（来过 '
+        + (Number(samePh.visits)||0) + ' 次，累计 ¥' + money(samePh.totalSpent) + '）。\n\n'
+        + '点「确定」= 就是她，这单记她名下（会员价、次数、次卡都算她头上）\n'
+        + '点「取消」= 是另一个人（家人共用这个号），照新客建一份')) {
+      c = samePh;
+    } else {
+      c = { id: uid(), name, phone, shape:'', color:'', source:'', pref:'', note:'', birthday:'',
+            balance:0, firstVisit: TODAY(), lastVisit:'', visits:0, totalSpent:0, nextDue:'' };
+      db.customers.push(c);
+    }
   } else {
     c = db.customers.find(x => x.id === b.cid);
     if (!c) { toast('客户不存在'); return; }
@@ -4435,7 +4460,7 @@ function importApptText(t){
     toast('这条已经排过了（' + no + '）'); return;
   }
   let c = null;
-  if (phone) c = db.customers.find(x => x.phone === phone);
+  if (phone) c = phoneMatches(phone)[0];   /* 空格、横杠、+86 都算同一个号，别把老客拆成两档 */
   if (!c) c = db.customers.find(x => x.name === name);
   if (!c) {
     c = { id: uid(), name, phone, shape:'', color:'', source:'', pref:'', note:'',
