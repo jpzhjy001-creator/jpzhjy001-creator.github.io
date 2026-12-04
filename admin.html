@@ -6,7 +6,11 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="theme-color" content="#e89bb4">
-<title>野田美甲 · 门店管理</title>
+<title>野田美甲 · 门店管理</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-title" content="野田美甲">
+<meta name="mobile-web-app-capable" content="yes">
 <style>
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 :root{
@@ -881,7 +885,7 @@ function render(){
   $('#topdate').textContent = (() => { const d = new Date(); return (d.getMonth()+1)+'月'+d.getDate()+'日 周'+WK[d.getDay()]; })();
   const view = { today:viewToday, customers:viewCustomers, bill:viewBill, appts:viewAppts, train:viewTrain, report:viewReport }[ui.tab];
   IN_RENDER = true;
-  $('#app').innerHTML = (ui.tab === 'today' ? (corruptBar() + lostBar() + awayBar() + bakNudgeBar() + inboxErrBar() + relayBar() + inboxBar()) : '') + saveFailBar() + cloudWarnBar() + view();
+  $('#app').innerHTML = (ui.tab === 'today' ? (corruptBar() + lostBar() + awayBar() + bakNudgeBar() + inboxErrBar() + relayBar() + inboxBar() + notiBar() + pwaHint()) : '') + saveFailBar() + cloudWarnBar() + view();
   IN_RENDER = false;
   $$('.nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === ui.tab));
   if (ui.tab === 'bill') updateBillSum();
@@ -6162,6 +6166,124 @@ function inboxTake(rec){
     no: rec.no || '', src:'客人自约' });
   return 'new';
 }
+/* ---------- 装到手机桌面 + 客人一约手机就响 ---------- */
+const NOTI_KEY = 'yeda_noti_v1';
+function notiSupported(){ try { return typeof Notification !== 'undefined' && location.protocol !== 'file:'; } catch(e){ return false; } }
+function notiPerm(){
+  if (!notiSupported()) return 'unsupported';
+  try { return Notification.permission; } catch(e){ return 'unsupported'; }
+}
+function notiAsk(){
+  if (!notiSupported()){ toast('先照提示「添加到主屏幕」装到桌面，再开通知'); return; }
+  if (notiPerm() === 'granted'){ toast('通知已经开着'); return; }
+  try {
+    Promise.resolve(Notification.requestPermission()).then(function(p){
+      try { localStorage.setItem(NOTI_KEY, p); } catch(e){}
+      if (ui) render();
+      if (p === 'granted'){ notiBuzz(); notiShow('通知开好了', '客人一约，手机会像微信一样响一声', 'yeda-hello'); }
+      else toast('没开成：手机上要给这个网页「允许通知」');
+    });
+  } catch(e){ toast('这台手机开不了通知，先装到桌面用'); }
+}
+function notiNo(){ try { localStorage.setItem(NOTI_KEY + '_no', '1'); } catch(e){} if (ui) render(); }
+function notiShow(t, b, key){
+  if (notiPerm() !== 'granted') return false;
+  try {
+    const n = new Notification(t, { body: b, icon: 'icon-192.png', badge: 'icon-192.png',
+      tag: key || 'yeda-inbox', renotify: true });
+    n.onclick = function(){ try { window.focus(); } catch(e){} try { n.close(); } catch(e){} };
+    setTimeout(function(){ try { n.close(); } catch(e){} }, 30000);
+    return true;
+  } catch(e){ return false; }
+}
+function notiBuzz(){
+  try { if (navigator.vibrate) navigator.vibrate([140, 90, 140, 90, 260]); } catch(e){}
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    const ac = new AC(), t0 = ac.currentTime;
+    [[880, 0], [1175, 0.16], [1568, 0.32]].forEach(function(x){
+      const o = ac.createOscillator(), g = ac.createGain();
+      o.type = 'sine'; o.frequency.value = x[0];
+      g.gain.setValueAtTime(0.0001, t0 + x[1]);
+      g.gain.exponentialRampToValueAtTime(0.16, t0 + x[1] + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + x[1] + 0.28);
+      o.connect(g); g.connect(ac.destination);
+      o.start(t0 + x[1]); o.stop(t0 + x[1] + 0.32);
+    });
+    setTimeout(function(){ try { ac.close(); } catch(e){} }, 1500);
+  } catch(e){}
+}
+let __titleTimer = null;
+function notiTitle(msg){
+  try {
+    if (__titleTimer) return;
+    let on = false;
+    __titleTimer = setInterval(function(){
+      if (!document.hidden){ notiTitleStop(); return; }
+      on = !on; document.title = on ? msg : '野田美甲 · 门店管理';
+    }, 1200);
+    window.addEventListener('focus', notiTitleStop, { once: true });
+  } catch(e){}
+}
+function notiTitleStop(){
+  if (__titleTimer){ clearInterval(__titleTimer); __titleTimer = null; }
+  try { document.title = '野田美甲 · 门店管理'; } catch(e){}
+}
+function notiOnInbox(tag, list){
+  const bits = [];
+  (list || []).slice(0, 3).forEach(function(a){
+    const svc = String(a.service || '').replace(/（[^）]*）/g, '').replace(/\s*¥.*$/, '');
+    bits.push((a.name || '客人') + ' ' + String(a.date || '').slice(5) + ' ' + String(a.time || '') + (svc ? ' ' + svc : ''));
+  });
+  if (tag.mv) bits.push(tag.mv + ' 条改期');
+  if (tag.cm) bits.push(tag.cm + ' 条取消');
+  if (tag.lead) bits.push(tag.lead + ' 条培训咨询');
+  const head = tag.n ? ('新预约 ' + tag.n + ' 条') : '店里来消息了';
+  const body = bits.length ? bits.join('；') : '打开看一眼';
+  notiBuzz();
+  notiShow(head, body, 'yeda-inbox-' + Date.now());
+  if (document.hidden) notiTitle('（' + head + '）');
+}
+function notiBar(){
+  if (!inhReady()) return '';
+  const p = notiPerm();
+  if (p === 'unsupported' || p === 'granted') return '';
+  let no = '';
+  try { no = localStorage.getItem(NOTI_KEY + '_no') || ''; } catch(e){}
+  if (no === '1') return '';
+  const denied = (p === 'denied');
+  return `<div class="card" style="background:#fff3f6;border:1px solid #f3cfda;padding:11px 13px" data-noti-bar="1">
+    <div style="font-size:12.5px;font-weight:700;color:#a2506a">${denied ? '手机把这个网页的通知挡住了' : '客人一约，手机就响一声'}</div>
+    <div style="font-size:11.5px;color:#8a6472;line-height:1.75;margin-top:3px">${denied
+      ? '现在客人下了单，你不打开这个页面就不知道。到手机「设置 → 通知」里找到浏览器，把通知打开。'
+      : '点「允许通知」，客人点完「发送」，这台手机就像收微信一样响一声、弹一条，不用一直盯着页面。'}</div>
+    <div style="margin-top:8px;display:flex;gap:8px">
+      ${denied ? '' : '<button class="btn mini" style="margin-top:0" onclick="notiAsk()">允许通知</button>'}
+      <button class="btn mini ghost" style="margin-top:0" onclick="notiNo()">先不用</button>
+    </div>
+  </div>`;
+}
+function pwaHint(){
+  try {
+    if (localStorage.getItem('yeda_pwa_v1') === '1') return '';
+    const ua = navigator.userAgent || '';
+    if (!/Mobile|Android|iPhone|iPad/i.test(ua)) return '';
+    const standalone = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || navigator.standalone;
+    if (standalone) return '';
+    const ios = /iPhone|iPad|iPod/i.test(ua);
+    const tip = ios
+      ? '点页面下方「分享」（方框加箭头）→「添加到主屏幕」，桌面就有个图标，以后一点就进，不用再输网址。'
+      : '点右上角「⋮」→「添加到主屏幕 / 安装应用」，桌面就有个图标，以后一点就进。';
+    return `<div class="card" style="background:#eef7ff;border:1px solid #cfe6f8;padding:11px 13px" data-pwa-hint="1">
+      <div style="font-size:12.5px;font-weight:700;color:#2f6b96">把它放到手机桌面</div>
+      <div style="font-size:11.5px;color:#4a7591;line-height:1.75;margin-top:3px">${tip}</div>
+      <button class="btn mini ghost" style="margin-top:8px" onclick="pwaDone()">知道了</button>
+    </div>`;
+  } catch(e){ return ''; }
+}
+function pwaDone(){ try { localStorage.setItem('yeda_pwa_v1', '1'); } catch(e){} if (ui) render(); }
+
 /* ---------- 客人手机往店里递单的那条通道，通不通 ---------- */
 /* 客人点「发送」是先发给中转，再由中转写进收单仓库。中转停了（欠费、下线），
    客人那边看着像「没发出去」，店里这边收单照样正常——所以得单独探一下这条通道。 */
@@ -6196,6 +6318,8 @@ function inboxScan(auto){
   relayProbe();
   __inboxBusy = true;
   const tag = { n:0, lead:0, dup:0, bad:0, moved:0, mv:0, cm:0 };
+  const _hadIds = {};
+  (db.appointments || []).forEach(a => { _hadIds[a.id] = 1; });
   return inboxList().then(list => {
     if (!list.length){
       /* 没有新单时别把「刚收进几条」这句话盖掉，不然报表页看不到刚刚发生了什么 */
@@ -6233,6 +6357,7 @@ function inboxScan(auto){
       const _fitN = fitWaitList().length;
       if (_fitN) _bits.push(_fitN + ' 条时间撞了，得回她一句');
       toast(_bits.join('、'));
+      notiOnInbox(tag, (db.appointments || []).filter(a => !_hadIds[a.id]));
     }
     if (tag.n || tag.lead || tag.mv || tag.cm){
       const _m = [];
@@ -6357,7 +6482,7 @@ function startApp(){
   /* 客人自己约的：开门先收一次，之后每 5 分钟看一眼 */
   if (typeof inboxScan === 'function' && inhReady()){
     setTimeout(() => { inboxScan(true); }, 2500);
-    if (!window.__inboxTimer) window.__inboxTimer = setInterval(() => { if (inhReady()) inboxScan(true); }, 5 * 60 * 1000);
+    if (!window.__inboxTimer) window.__inboxTimer = setInterval(() => { if (inhReady()) inboxScan(true); }, 60 * 1000);
   }
   /* 手机切回这个页面、或在电脑上点回来时，立刻去收一次（后台被系统挂起时定时器不跑） */
   if (typeof inboxScan === 'function' && !window.__inboxVis){
@@ -6369,6 +6494,9 @@ function startApp(){
       if (inhReady()) inboxScan(true);
     });
   }
+}
+if ('serviceWorker' in navigator && location.protocol === 'https:'){
+  window.addEventListener('load', function(){ navigator.serviceWorker.register('sw.js').catch(function(){}); });
 }
 if (gateOK()) startApp(); else showLock();
 </script>
