@@ -5332,6 +5332,15 @@ function mergeDB(inObj){
   /* 这台或那台已经删掉的单/客户，不许被另一台的旧数据顶回来 */
   const deadOrd = {}; db.trash.forEach(t => { if (t && t.o && t.o.id) deadOrd[t.o.id] = 1; });
   const deadCust = {}; db.custHist.forEach(h => { if (h && h.k === 'del' && !h.undone) deadCust[h.cid] = 1; });
+  /* 另一台删掉的单，本机也得跟着删：只做「不合回来」不够 ——
+     本机自己还留着这条旧单，下一次推送又把它整条推回云端，等 7 天撤销记录一过期，它就当着所有人的面复活了。
+     删掉的那一单本来就在「刚删掉的单」里，反悔了照样能救回来。 */
+  let ordDrop = 0;
+  if (Object.keys(deadOrd).length) {
+    const before = db.orders.length;
+    db.orders = db.orders.filter(x => !(x && x.id && deadOrd[x.id]));
+    ordDrop = before - db.orders.length;
+  }
   let ordSkip = 0, cusSkip = 0;
   /* 客户：先按 id 认人，再按手机号认人（同一人在两台各建过一次） */
   const byId = {}; db.customers.forEach(c => { byId[c.id] = c; });
@@ -5424,7 +5433,7 @@ function mergeDB(inObj){
   });
   recomputeCust();
   db.settings.lastSyncAt = TODAY();
-  return { ord: ordAdded, cus: cusAdded, ap: apAdded, tr: trAdded, ordSkip, cusSkip };
+  return { ord: ordAdded, cus: cusAdded, ap: apAdded, tr: trAdded, ordSkip, cusSkip, ordDrop };
 }
 /* 合并后按订单和充值把客户的次数、金额、余额重算一遍，避免两边数不一致 */
 /* 账本自检：跑久了会不会「客户那边写着 8 次，单子只有 7 张」这种对不上。
@@ -5607,6 +5616,7 @@ function applyObj(obj, mode){
   let extra = '';
   if (r.ordSkip) extra += '；' + r.ordSkip + ' 单你删过，没合回来（报表里能救）';
   if (r.cusSkip) extra += '；' + r.cusSkip + ' 位客户你删过，没合回来';
+  if (r.ordDrop) extra += '；' + r.ordDrop + ' 单是另一台删掉的，这里也跟着删了（7 天内还能救）';
   toast('合并好了：多出 ' + r.ord + ' 单、' + r.cus + ' 个客户' + extra);
 }
 function download(name, content, type){
@@ -6012,7 +6022,7 @@ function cloudPush(tryN){
       try { r = mergeDB(cur.obj) || r; recomputeCust(); } catch(e){}
       saveDB(true);
       LAST_MERGE = { at: cur.at, ord: Number(r.ord) || 0, cus: Number(r.cus) || 0, when: Date.now() };
-      CLOUD_STATE = { at: Date.now(), msg: '另一台手机也改过账本，已经合到一起' + (LAST_MERGE.ord ? ('（多出 ' + LAST_MERGE.ord + ' 单）') : '') };
+      CLOUD_STATE = { at: Date.now(), msg: '另一台手机也改过账本，已经合到一起' + (LAST_MERGE.ord ? ('（多出 ' + LAST_MERGE.ord + ' 单）') : '') + ((r && r.ordDrop) ? ('；其中 ' + r.ordDrop + ' 单是另一台删掉的，这里也一起删了') : '') };
       return cloudPull().then(f2 => push(f2 && f2.sha));
     }
     return push(cur && cur.sha);
