@@ -1487,13 +1487,13 @@ const SEVEN = [
    train:{c:'在泉州学美甲要多少钱', t:'把 3980 讲清楚：包含什么、不包含什么、多久能上手、学完能不能自己接单。价钱先说，问的人才会留下。', h:'店里工具台、色卡墙，真实拍', at:'21:00'}},
   {d:3,
    city:{c:'猫眼为什么三天就跑了', t:'讲原理，不讲推销。跑光多半是吸光不够或封层没做好，顺带说你怎么处理。专业感就是这么来的。', h:'拍一段吸磁的短视频，15 秒就够', at:'20:30'},
-   train:null, tnote:''},
+   train:null, tnote:'培训号今天不发。把第 2 天那条的评论和私信回完——新号前期靠回复，不靠条数。'},
   {d:4,
    city:{c:'她的手 做之前和做之后', t:'一位客人的前后对比，最有说服力。真手、真色、真光。', h:'同角度同光线拍两只手，拼成一张', at:'12:30'},
    train:{c:'学徒第一天在店里干什么', t:'不是坐着听课。擦台面、认色号、调胶、站旁边看老板娘做甲。真实画面最能建立信任。', h:'拍一天的真实片段，别摆拍', at:'21:00'}},
   {d:5,
    city:{c:'我为什么不推荐你做延长', t:'反着说。哪些手型不适合延长、哪些场合不划算。敢劝退的店，别人才信你不乱收费。', h:'延长和本甲对比图', at:'20:30'},
-   train:null, tnote:''},
+   train:null, tnote:'培训号今天不发。攒三条素材：报名聊天记录、学员练甲片段、工具台——第 6 天那条要用。'},
   {d:6,
    city:{c:'灵慈街上班的 中午来做刚好', t:'把地理位置变成理由：几点出门、做完几点回公司、午休够不够。附近的人才会有行动。', h:'从街口走到店门口的 15 秒短视频', at:'12:30'},
    train:{c:'学完美甲一个月能挣多少', t:'说真实数字：店里员工什么底薪、提成怎么算、泉州这边新手大概什么水平。不吹，吹了到店就露馅。', h:'店里员工在做甲的画面', at:'21:00'}},
@@ -1519,6 +1519,7 @@ function openAccount(){
       <div style="font-size:11.5px;color:#bb8a9b;margin:12px 0 6px">简介 · 直接粘</div>
       <div style="padding:10px 12px;background:${bg};border-radius:10px;font-size:12.8px;line-height:1.85;white-space:pre-wrap;color:#4a3a42">${esc(a.bio)}</div>
       <button class="btn mini" style="margin-top:8px;padding:8px 18px" onclick="copyText(ACCT.${k}.bio)">复制简介</button>
+      <div style="font-size:11px;color:${a.bio.replace(/\n/g,'').length > 100 ? '#b3453f' : '#a08e97'};margin-top:6px">${a.bio.replace(/\n/g,'').length} 字（小红书简介上限 100 字，超了会被截掉，别再加）</div>
       <div class="hint" style="margin-top:8px;line-height:1.75">${esc(a.why)}</div>
     </div>`;
   };
@@ -1535,7 +1536,7 @@ function openAccount(){
       <div style="font-size:14px;font-weight:600;color:#2b2b2b;margin-top:3px;line-height:1.45">${esc(x.train.c)}</div>
       <div style="font-size:12.3px;color:#6b5a62;line-height:1.8;margin-top:4px">${esc(x.train.t)}</div>
       <div style="font-size:11.8px;color:#8a7a82;line-height:1.7;margin-top:3px">拍：${esc(x.train.h)}</div>
-    </div>` : `<div style="margin-top:8px;padding:8px 11px;background:#fafafa;border-radius:10px;font-size:11.5px;color:#8a8a8a;line-height:1.7">培训号：今天不发。${esc(x.tnote||'')}</div>`}
+    </div>` : `<div style="margin-top:8px;padding:8px 11px;background:#fafafa;border-radius:10px;font-size:11.5px;color:#8a8a8a;line-height:1.7">${esc(x.tnote || '培训号今天不发。')}</div>`}
   </div>`;
   $('#modal').innerHTML = `
   <div class="modal" onclick="if(event.target===this)closeModal()">
@@ -1552,7 +1553,7 @@ function openAccount(){
       ${acctCard('train')}
       <div class="card">
         <div style="font-size:12.5px;font-weight:600;color:#2b2b2b">前 7 天排期</div>
-        <div style="font-size:11.5px;color:#9b8a92;margin-top:3px">同城号天天发，培训号一周 3 条。一天只发一条，别连发。</div>
+        <div style="font-size:11.5px;color:#9b8a92;margin-top:3px">同城号天天发，培训号一周 3～4 条（隔天来一条）。一天只发一条，别连发。</div>
         ${SEVEN.map(dayCard).join('')}
       </div>
       <div class="card" style="background:#f2fbf5;border:1px solid #d9f0e0">
