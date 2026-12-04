@@ -5101,7 +5101,7 @@ function viewReport(){
     </div>
     <button class="btn ghost" style="margin-top:8px" onclick="cloudNow()">现在同步一次</button>
     <button class="btn ghost" style="margin-top:8px" onclick="cloudPullAsk()">从云端拉下来看看</button>
-    ${CLOUD.token ? '<button class="btn ghost" style="margin-top:8px" onclick="cfgLinkCopy()">把这台的配置发给另一台手机</button><div class="hint" style="margin-top:6px">点它复制一段链接，发到另一台手机（只发自己的号，别发群里）。她打开链接、点一下确定，主人/仓库/令牌就自己填好了，不用手打。</div>' : ''}
+    ${CLOUD.token ? '<button class="btn ghost" style="margin-top:8px" onclick="cfgLinkCopy()">把这台的配置发给另一台手机</button>' + staffInstallBtns() + '<div class="hint" style="margin-top:6px">上面一排是「一条链接装一台手机」：发给她，她点开就接上账本、认好自己是谁，之后点桌面图标直接进，不用输口令。只发本人的号，别发群里。</div>' : ''}
     ${CLOUD.token ? '<button class="btn ghost" style="margin-top:8px;color:#a8354a" onclick="cloudForget()">这台手机断开云端</button>' : ''}
   </div>
 
@@ -5796,12 +5796,34 @@ function cloudSaveCfg(o){ CLOUD = Object.assign(CLOUD, o || {}); try { localStor
 function b64url(str){ return btoa(unescape(encodeURIComponent(str))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,''); }
 function unb64url(s){ s = String(s||'').replace(/-/g,'+').replace(/_/g,'/');
   while (s.length % 4) s += '='; return decodeURIComponent(escape(atob(s))); }
-function cfgLink(){
+function cfgLink(who){
   if (!CLOUD.owner || !CLOUD.repo || !CLOUD.token) return '';
   const o = { owner:CLOUD.owner, repo:CLOUD.repo, branch:CLOUD.branch || 'main', path:CLOUD.path || 'data/shop.json', token:CLOUD.token,
     inboxOwner:CLOUD.inboxOwner || '', inboxRepo:CLOUD.inboxRepo || '', inboxBranch:CLOUD.inboxBranch || 'main',
-    inboxDir:CLOUD.inboxDir || '', inboxToken:CLOUD.inboxToken || '' };
+    inboxDir:CLOUD.inboxDir || '', inboxToken:CLOUD.inboxToken || '', who:who || '', install:who ? 1 : 0 };
   return location.origin + location.pathname + '#cfg=' + b64url(JSON.stringify(o));
+}
+/* 一条链接装一台手机：名单里除老板娘以外的人，各生成一条带身份的链接 */
+function staffInstallWho(){
+  try { return staffList().filter(function(n){ return n && n !== '老板娘'; }).slice(0, 4); } catch(e){ return []; }
+}
+function cfgLinkCopyWho(who){
+  const u = cfgLink(who);
+  if (!u) { toast('这台还没配好，先在上面保存一次'); return; }
+  copyText(u);
+  toast('「' + who + '」的安装链接复制好了 —— 微信单独发给她，点开就装好');
+}
+function staffInstallBtns(){
+  if (!CLOUD.token) return '';
+  const list = staffInstallWho();
+  if (!list.length) return '';
+  return '<div style="margin-top:10px;font-size:11.5px;color:#8a6a45">一条链接装一台手机：</div>'
+    + '<div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:6px">'
+    + list.map(function(n){
+        var safe = String(n).replace(/[\\'\"]/g, '');
+        return '<button class="btn ghost mini" onclick="cfgLinkCopyWho(\'' + safe + '\')">发给 ' + esc(n) + '</button>';
+      }).join('')
+    + '</div>';
 }
 function cfgLinkCopy(){
   const u = cfgLink();
@@ -5816,12 +5838,23 @@ function cfgFromHash(){
     if (!m) return false;
     const o = JSON.parse(unb64url(m[1]));
     if (!o || !o.owner || !o.repo || !o.token) return false;
-    if (!confirm('这台手机要从链接里导入云端配置？\n只有你自己要用的手机才点确定。')) {
+    const asWho = String(o.who || '');
+    if (!asWho && !confirm('这台手机要从链接里导入云端配置？\n只有你自己要用的手机才点确定。')) {
       history.replaceState(null, '', location.pathname + location.search);
       return false;
     }
+    const _w = o.who, _inst = o.install;
+    delete o.who; delete o.install;
     CLOUD = Object.assign(CLOUD, o);
     localStorage.setItem(CLOUD_KEY, JSON.stringify(CLOUD));
+    /* 带身份的安装链接：直接认人，并给这张手机一张 30 天的安装票（口令改了也不作废，
+       因为这本来就是老板娘亲手发的链接）。之后点桌面图标就能进。 */
+    if (_w) {
+      try {
+        localStorage.setItem('yeda_staff_who_v1', _w);
+        localStorage.setItem('yeda_staff_keep_v1', JSON.stringify({ exp: Date.now() + 30 * 86400000, ph: '', who: _w, install: 1 }));
+      } catch(e){}
+    }
     history.replaceState(null, '', location.pathname + location.search);
     return true;
   } catch(e) { return false; }
@@ -6847,8 +6880,34 @@ function autoSync(silent){
   }).catch(function(){}).then(function(){ __autoSyncBusy = false; });
 }
 
+/* 老账本里还写着「员工」的，进来先改一次口径：名单补齐成 1 号/2 号，
+   挂在「员工」名下的历史单和预约一起挪过去。只做一次，做完记 staffVer=2。 */
+function migrateStaffNames(){
+  try {
+    if (!db || !db.settings) return false;
+    if (Number(db.settings.staffVer) >= 2) return false;
+    const raw = String(db.settings.staff || '');
+    const parts = raw.split(/[,，、\s]+/).filter(Boolean);
+    if (parts.indexOf('员工') >= 0) {
+      const out = [];
+      parts.forEach(function(p){ out.push(p === '员工' ? '伟大的美甲师1号' : p); });
+      if (out.indexOf('伟大的美甲师2号') < 0 && out.length === 2 && out[1] === '伟大的美甲师1号') out.push('伟大的美甲师2号');
+      db.settings.staff = out.join(',');
+      let moved = 0;
+      (db.orders || []).forEach(function(o){ if (o.staff === '员工') { o.staff = '伟大的美甲师1号'; moved++; } });
+      (db.appointments || []).forEach(function(a){ if (a.staff === '员工') { a.staff = '伟大的美甲师1号'; moved++; } });
+      db.settings.staffVer = 2;
+      saveDB(true);
+      if (moved) { try { toast('名字改好了，' + moved + ' 条老记录归到伟大的美甲师1号'); } catch(e){} }
+      return true;
+    }
+    return false;
+  } catch(e) { return false; }
+}
+
 /* ========== 启动 ========== */
 function startApp(){
+  try { migrateStaffNames(); } catch(e){}
   kbAdapt();
   AWAY = awayScan();
   if (typeof cloudCheckOnOpen === 'function') setTimeout(cloudCheckOnOpen, 800);
