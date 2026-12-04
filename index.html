@@ -350,6 +350,13 @@ h1{ font-size:36px; letter-spacing:6px; margin:9px 0 7px; font-weight:700; color
 .dventry.xz::after{background:radial-gradient(circle,#c9c2ef,transparent 70%)}
 .dventry.bz{background:linear-gradient(150deg,#33291f,#4a3a28 55%,#5c4630)}
 .dventry.bz::after{background:radial-gradient(circle,#f0d9a8,transparent 70%)}
+.xschips{display:flex;gap:7px;flex-wrap:wrap;margin-top:12px;position:relative}
+.xschips span{background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.35);color:#fff;font-size:12px;font-weight:700;letter-spacing:.3px;padding:8px 12px;border-radius:999px;cursor:pointer;backdrop-filter:blur(4px)}
+.xschips span:active{background:rgba(255,255,255,.34)}
+.xstabs{display:none;gap:6px;margin-top:14px;padding:6px;background:#f6ece3;border:1px solid #ecdccd;border-radius:999px}
+.xstabs.on{display:flex}
+.xstabs span{flex:1;text-align:center;font-size:12.5px;font-weight:700;color:#8c7461;padding:9px 4px;border-radius:999px;cursor:pointer;transition:background .18s,color .18s}
+.xstabs span.act{background:#3b2f42;color:#fff}
 .xp{display:none;margin-top:12px}
 .xp.on{display:block}
 .xin{background:linear-gradient(165deg,#fffdfa,#fbf4ef);border:1px solid #efe2d4;border-radius:22px;
@@ -688,26 +695,24 @@ body{ padding-bottom:calc(var(--kb,0px) + 8px) }
     </a>
   </div>
 
-  <div class="dventry" id="dvEntry" onclick="dvOpen()">
-    <div class="de1">✦ COLOR ORACLE · 色牌占卜 ✦</div>
-    <div class="de2">不知道做什么色？抽一张</div>
-    <div class="de3">四个随机小问题，每次打开都不一样。<br>翻一张属于今天的色牌，配一张上手效果图。</div>
-    <div class="de4">抽一张 →</div>
-  </div>
-  <div class="dventry xz" id="xzEntry" onclick="xzOpen()">
-    <div class="de1">✦ STAR SIGN · 星座运势 ✦</div>
-    <div class="de2">这个月，你适合什么色</div>
-    <div class="de3">把你的生日填进去，看这个月的运势、<br>属于你的那一抹颜色，还有店里哪几支做得出这个感觉。</div>
-    <div class="de4">看我的星座 →</div>
-  </div>
-  <div class="dventry bz" id="bzEntry" onclick="bzOpen()">
-    <div class="de1">✦ 生辰八字 · 五行配色 ✦</div>
-    <div class="de2">你八字里偏爱的那一色</div>
-    <div class="de3">填出生年月日，时辰记不清可以留空。<br>按老法子排八个字，看五行偏在哪、这个月适合哪一款。</div>
-    <div class="de4">排一排 →</div>
+    <div class="dventry" id="dvEntry" onclick="dvOpen()">
+    <div class="de1">✦ 玄学问色 · COLOR ORACLE ✦</div>
+    <div class="de2">不知道做什么色？挑一个玩玩</div>
+    <div class="de3">色牌塔罗 · 星座运势 · 生辰八字，三样都在这里。<br>点下面小标签换着看，颜色最后还是你定。</div>
+    <div class="xschips" onclick="event.stopPropagation()">
+      <span onclick="dvOpen()">塔罗 · 抽色牌</span>
+      <span onclick="xzOpen()">星座 · 本月色</span>
+      <span onclick="bzOpen()">八字 · 五行色</span>
+    </div>
   </div>
 
-  <div class="xp" id="xzWrap">
+  <div class="xstabs" id="xsTabs">
+    <span data-k="dv" onclick="xsTab('dv')">塔罗</span>
+    <span data-k="xz" onclick="xsTab('xz')">星座</span>
+    <span data-k="bz" onclick="xsTab('bz')">八字</span>
+  </div>
+
+<div class="xp" id="xzWrap">
     <div class="xin">
       <div class="xh"><span>STAR SIGN</span><span class="x" onclick="xzClose()">收起</span></div>
       <div class="xl">你的生日（月 / 日）</div>
@@ -2032,10 +2037,48 @@ function dvPaintQs(){
   $('dvGo').disabled = n < 4;
   $('dvGo').textContent = n < 4 ? '洗牌 · 翻牌' : '洗牌 · 翻牌 →';
 }
+var XS_K = null;
+var XS_WRAP = { dv:'dvWrap', xz:'xzWrap', bz:'bzWrap' };
+function xsShow(k){
+  if (!XS_WRAP[k]) k = 'dv';
+  var same = (XS_K === k) && $('dvWrap') && $(XS_WRAP[k]).classList.contains('on');
+  XS_K = k;
+  for (var key in XS_WRAP){ $(XS_WRAP[key]).classList.remove('on'); }
+  $(XS_WRAP[k]).classList.add('on');
+  var tb = $('xsTabs'); tb.classList.add('on');
+  var chips = tb.querySelectorAll('span');
+  for (var i = 0; i < chips.length; i++){
+    chips[i].className = (chips[i].getAttribute('data-k') === k) ? 'act' : '';
+  }
+  try { history.replaceState(null, '', '#xs=' + k); } catch(e){}
+  var y = tb.getBoundingClientRect().top + (window.pageYOffset || 0) - 8;
+  try { window.scrollTo({ top: y, behavior: 'smooth' }); } catch(e2){ window.scrollTo(0, y); }
+}
+function xsCloseAll(){
+  XS_K = null;
+  for (var key in XS_WRAP){ $(XS_WRAP[key]).classList.remove('on'); }
+  $('xsTabs').classList.remove('on');
+  try { history.replaceState(null, '', location.pathname + location.search); } catch(e){}
+  var y = $('dvEntry').getBoundingClientRect().top + (window.pageYOffset || 0) - 10;
+  try { window.scrollTo({ top: y, behavior: 'smooth' }); } catch(e2){ window.scrollTo(0, y); }
+}
+function xsTab(k){
+  if (!XS_WRAP[k]) k = 'dv';
+  if (XS_K === k){ xsCloseAll(); return; }
+  if (k === 'dv'){ dvOpen(); } else if (k === 'xz'){ xzOpen(); } else { bzOpen(); }
+}
+function xsFromHash(){
+  var m = (location.hash || '').match(/xs=(dv|xz|bz)/);
+  if (!m) return false;
+  if (m[1] === 'dv'){ dvOpen(); } else if (m[1] === 'xz'){ xsShow('xz'); } else { xsShow('bz'); }
+  return true;
+}
 function dvOpen(){
+  var wasDv = ($('dvWrap').classList.contains('on') && XS_K === 'dv');
+  if (wasDv){ xsCloseAll(); return; }
+  xsShow('dv');
+  if ($('dvQs').children.length){ return; }
   var w = $('dvWrap');
-  if (w.classList.contains('on')){ dvClose(); return; }
-  w.classList.add('on');
   DVPICK = {}; DVDRAW = 0; DVCUR = null; DVRES = null; DVREV = false;
   dvNewQuiz();
   $('dvRes').classList.remove('on');
@@ -2050,11 +2093,7 @@ function dvOpen(){
   var y = w.getBoundingClientRect().top + (window.pageYOffset || 0) - 10;
   try { window.scrollTo({ top: y, behavior: 'smooth' }); } catch(e){ window.scrollTo(0, y); }
 }
-function dvClose(){
-  $('dvWrap').classList.remove('on');
-  var y = $('dvEntry').getBoundingClientRect().top + (window.pageYOffset || 0) - 10;
-  try { window.scrollTo({ top: y, behavior: 'smooth' }); } catch(e){ window.scrollTo(0, y); }
-}
+function dvClose(){ xsCloseAll(); }
 function dvPick(id, v){
   DVPICK[id] = v;
   dvPaintQs();
@@ -2176,8 +2215,8 @@ var XZ_TIP = [
  '这个月不用证明给谁看，做着做着自然有人看见。'
 ];
 
-function xzOpen(){ document.getElementById('xzWrap').classList.add('on'); document.getElementById('xzEntry').style.display='none'; }
-function xzClose(){ document.getElementById('xzWrap').classList.remove('on'); document.getElementById('xzEntry').style.display=''; }
+function xzOpen(){ xsShow('xz'); }
+function xzClose(){ xsCloseAll(); }
 function xzQuick(){
   var box = document.getElementById('xzPick');
   if (box.getAttribute('data-on') === '1'){ box.innerHTML=''; box.removeAttribute('data-on'); return; }
@@ -2257,8 +2296,8 @@ var EL_CARDS = {木:['moss','bean','tea'],火:['lava','amber','sakura'],土:['te
 var SHENG = {木:'火',火:'土',土:'金',金:'水',水:'木'};
 var KE = {木:'土',土:'水',水:'火',火:'金',金:'木'};
 
-function bzOpen(){ document.getElementById('bzWrap').classList.add('on'); document.getElementById('bzEntry').style.display='none'; }
-function bzClose(){ document.getElementById('bzWrap').classList.remove('on'); document.getElementById('bzEntry').style.display=''; }
+function bzOpen(){ xsShow('bz'); }
+function bzClose(){ xsCloseAll(); }
 function bzJDN(y, m, d){
   var a = Math.floor((14 - m) / 12), yy = y + 4800 - a, mm = m + 12 * a - 3;
   return d + Math.floor((153 * mm + 2) / 5) + 365 * yy + Math.floor(yy / 4) - Math.floor(yy / 100) + Math.floor(yy / 400) - 32045;
