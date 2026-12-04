@@ -446,7 +446,7 @@ const SOURCES = ['路过/街边', '美团点评', '小红书', '抖音', '老客
 function defaultDB(){
   return {
     version: 1,
-    settings: { shop:'野田美甲', fixedCost:10500, grossRate:0.88, cycleDays:35, remindBefore:3, commission:0.08, staff:'老板娘,员工', closed:[] },
+    settings: { shop:'野田美甲', fixedCost:10500, grossRate:0.88, cycleDays:35, remindBefore:3, commission:0.08, staff:'老板娘,伟大的美甲师1号,伟大的美甲师2号', closed:[] },
     customers: [], orders: [], appointments: [], recharges: [], students: [], leads: [], postLog: {}, trash: [], custHist: [], cards: []
   };
 }
@@ -830,7 +830,7 @@ function custStatus(c){
   return { cls:'bad', txt:'超期' + (-left) + '天' };
 }
 function staffList(){
-  return String(db.settings.staff || '老板娘,员工').split(/[,，、\s]+/).filter(Boolean);
+  return String(db.settings.staff || '老板娘,伟大的美甲师1号,伟大的美甲师2号').split(/[,，、\s]+/).filter(Boolean);
 }
 function nextNodes(n){
   const base = new Date(); base.setHours(0,0,0,0);
@@ -1307,7 +1307,7 @@ function onboardSteps(){
     { k:'cust', done: db.customers.length >= 3, t:'录 3 个老客的档案', d:'有了档案才知道该催谁', go:'customers' },
     { k:'bill', done: db.orders.length >= 1, t:'开第一单试试', d:'选人、点项目、收款，十秒一单', go:'bill' },
     { k:'post', done: posted, t:'发第一条小红书', d:'照着「今天发什么」拍，不用想选题', go:'today' },
-    { k:'com',  done: !!ob.commissionOK, t:'定一个真实的提成比例', d:'默认 8%，按你和员工谈的改一下', go:'report' },
+    { k:'com',  done: !!ob.commissionOK, t:'定一个真实的提成比例', d:'默认 8%，按你和美甲师谈的改一下', go:'report' },
     { k:'qr',   done: !!ob.printed, t:'把预约二维码贴到店里', d:'贴收银台，让客人自己扫', go:'qr' }
   ];
 }
@@ -1500,7 +1500,7 @@ const SEVEN = [
    train:null, tnote:'培训号今天不发。攒三条素材：报名聊天记录、学员练甲片段、工具台——第 6 天那条要用。'},
   {d:6,
    city:{c:'灵慈街上班的 中午来做刚好', t:'把地理位置变成理由：几点出门、做完几点回公司、午休够不够。附近的人才会有行动。', h:'从街口走到店门口的 15 秒短视频', at:'12:30'},
-   train:{c:'学完美甲一个月能挣多少', t:'说真实数字：店里员工什么底薪、提成怎么算、泉州这边新手大概什么水平。不吹，吹了到店就露馅。', h:'店里员工在做甲的画面', at:'21:00'}},
+   train:{c:'学完美甲一个月能挣多少', t:'说真实数字：店里美甲师什么底薪、提成怎么算、泉州这边新手大概什么水平。不吹，吹了到店就露馅。', h:'店里美甲师在做甲的画面', at:'21:00'}},
   {d:7,
    city:{c:'这周有3个人问我同一个问题', t:'把评论区和私信里被问最多的问题做成问答。等于替下一个犹豫的人先回答了。', h:'文字图就行，字要大', at:'20:30'},
    train:{c:'报名前必须问清楚的4件事', t:'反套路：问包不包上手、有没有真客练、学不会怎么办、能不能看往期学员现在在哪做。敢让人问的才靠谱。', h:'往期学员作品（有授权才发）', at:'21:00'}}
@@ -3769,7 +3769,7 @@ function min2hhmm(m){
   m = Math.max(0, Math.round(m));
   return String(Math.floor(m / 60) % 24).padStart(2,'0') + ':' + String(m % 60).padStart(2,'0');
 }
-/* 店里的人：老板娘 + 员工，一人一个工位 */
+/* 店里的人：老板娘 + 美甲师，一人一个工位 */
 function staffList(){
   const s = String((db.settings && db.settings.staff) || '老板娘');
   const a = s.split(/[,，、\/\s]+/).filter(Boolean);
@@ -5000,7 +5000,7 @@ function viewReport(){
     <div class="kv"><span class="k">5万目标还差</span><b>¥${money(Math.max(0,50000-rev))}</b></div>
     <div class="kv"><span class="k">储值余额合计（你的负债）</span><b>¥${money(balTotal)}</b></div>
     <div class="kv"><span class="k">本月新充卡（${mRecPeople}人，预收款）</span><b style="color:var(--green)">¥${money(mRecSum)}</b></div>
-    <div class="kv"><span class="k">本月员工提成（按流水 ${Math.round((Number(db.settings.commission)||0)*100)}%）</span><b>¥${money(rev*(Number(db.settings.commission)||0))}</b></div>
+    <div class="kv"><span class="k">本月美甲师提成（按流水 ${Math.round((Number(db.settings.commission)||0)*100)}%）</span><b>¥${money(rev*(Number(db.settings.commission)||0))}</b></div>
     <div class="kv"><span class="k">该催的客人</span><b>${due} 人</b></div>
   </div>
 
@@ -5129,7 +5129,7 @@ function viewReport(){
     <input class="inp" type="number" id="s_fixed" value="${fixed}" onchange="db.settings.fixedCost=Number(this.value)||0;saveDB();render()">
     <label class="lb">毛利率（美甲一般 0.85 - 0.9）</label>
     <input class="inp" type="number" step="0.01" id="s_rate" value="${rate}" onchange="db.settings.grossRate=Number(this.value)||0.88;saveDB();render()">
-    <label class="lb">员工提成比例（按流水算，0.08 = 8%）</label>
+    <label class="lb">美甲师提成比例（按流水算，0.08 = 8%）</label>
     <input class="inp" type="number" step="0.01" value="${Number(db.settings.commission)||0}" onchange="db.settings.commission=Number(this.value)||0;db.settings.onboard=Object.assign({},db.settings.onboard||{},{commissionOK:true});saveDB();render()">
     <label class="lb">每天最多接几单（两个工位一般 10，一周排班条按这个算满没满）</label>
     <input class="inp" type="number" value="${dayCapNum()}" onchange="db.settings.dayCap=Math.max(1,Math.min(30,Number(this.value)||10));saveDB();render()">
@@ -5141,10 +5141,10 @@ function viewReport(){
     <label class="lb">下期哪天开课（排队的人要听这个日子）</label>
     <input class="inp" type="date" id="s_nextterm" value="${nextTerm()}" style="font-size:16px"
       onchange="setNextTermDate(this.value)">
-    <label class="lb">员工名单（逗号隔开，开单时选谁来算提成）</label>
-    <input class="inp" value="${esc(db.settings.staff || '老板娘,员工')}" onchange="db.settings.staff=this.value;saveDB();render()">
-    <label class="lb">员工版口令（美甲师在她们自己手机上进这个，没改过就是 6666）</label>
-    <input class="inp" type="text" value="${esc(db.settings.staffPass || '6666')}" onchange="db.settings.staffPass=String(this.value||'6666').trim()||'6666';saveDB();toast('员工口令改成 '+db.settings.staffPass)">
+    <label class="lb">美甲师名单（逗号隔开，开单时选谁来算提成）</label>
+    <input class="inp" value="${esc(db.settings.staff || '老板娘,伟大的美甲师1号,伟大的美甲师2号')}" onchange="db.settings.staff=this.value;saveDB();render()">
+    <label class="lb">美甲师版口令（美甲师在她们自己手机上进这个，没改过就是 6666）</label>
+    <input class="inp" type="text" value="${esc(db.settings.staffPass || '6666')}" onchange="db.settings.staffPass=String(this.value||'6666').trim()||'6666';saveDB();toast('美甲师口令改成 '+db.settings.staffPass)">
     <div class="hint">改了以后要等一分钟（下次对账才生效）；已经在里面的美甲师不会被踢出来，下次重开手机才要新口令。</div>
     <div class="row">
       <div><label class="lb">复购周期（天）</label>
@@ -6828,7 +6828,7 @@ function inboxBar(){
   </div>`;
 }
 
-/* 另一台手机（员工那台）记了账：每分钟、切回页面时自己拉一次，合并只加不删 */
+/* 另一台手机（美甲师那台）记了账：每分钟、切回页面时自己拉一次，合并只加不删 */
 let __autoSyncBusy = false;
 function autoSync(silent){
   if (typeof cloudReady !== 'function' || !cloudReady() || __autoSyncBusy) return;
