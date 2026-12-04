@@ -592,20 +592,27 @@ function awayOK(){
    超过 7 天没导出就在首页顶上一句 + 一个按钮 */
 function bakNudgeBar(){
   if (DB_BROKEN || DATA_LOST) return '';
-  const g = backupGap();
   const n = (db.orders||[]).length + (db.customers||[]).length;
-  /* 导出了但没发出去：文件还在本机，等于没备份。第二天就提醒，比拖到 7 天强 */
-  if (backupUnsent() && g >= 1 && g < 7) {
+  if (n < 1) return '';
+  /* 存下来了但没发出去：第二天就提醒，比拖到 7 天强 */
+  const ug = backupUnsentGap();
+  if (ug >= 1 && ug < 7) {
     return `<div class="card" style="background:#fffdf6;border:1px solid #f0e2c2;padding:12px 13px">
-      <div style="font-size:12px;font-weight:700;color:#9a6a1e">${g} 天前导出过备份，但没发出去</div>
-      <div style="font-size:11.5px;line-height:1.75;color:#8a6f38;margin-top:3px">那个文件还躺在这台手机里，跟账本一起丢。发到自己的聊天收藏里才算存住。</div>
+      <div style="font-size:12px;font-weight:700;color:#9a6a1e">${ug} 天前存的那份备份，还在手机里没发出去</div>
+      <div style="font-size:11.5px;line-height:1.75;color:#8a6f38;margin-top:3px">那个文件跟账本一起丢。发到自己的聊天收藏里才算存住。${backupGap() >= 7 ? `<br><b>上次真正存住：${backupGap() === 999 ? '一次都没有' : backupGap() + ' 天前'}</b>，别再往后拖了。` : ''}</div>
       <button class="btn mini" style="margin-top:9px" onclick="backupSentAsk()">怎么发，再说一遍</button>
     </div>`;
   }
+  const g = backupGap();
   if (g < 7) return '';
+  /* 还没真正存过：新店头一周先别催 */
+  if (g === 999) {
+    const first = (db.orders||[]).map(o => String(o.date)).sort()[0] || '';
+    if (!first || diffDays(first, TODAY()) < 7) return '';
+  }
   return `<div class="card" style="background:#fffdf6;border:1px solid #f0e2c2;padding:12px 13px">
-    <div style="font-size:12px;font-weight:700;color:#9a6a1e">${g === 999 ? '这台还没导出过备份' : '上次导出备份是 ' + g + ' 天前'}</div>
-    <div style="font-size:11.5px;line-height:1.75;color:#8a6f38;margin-top:3px">这 ${n} 条记录只存在这台手机的浏览器里，清一次缓存就没了。</div>
+    <div style="font-size:12px;font-weight:700;color:#9a6a1e">${g === 999 ? '这台手机还没真正存过备份' : '上次真正存住备份是 ' + g + ' 天前'}</div>
+    <div style="font-size:11.5px;line-height:1.75;color:#8a6f38;margin-top:3px">每天开门会自动在「下载」里存一份，但那份跟手机一起丢。这 ${n} 条记录得有一份离开这台手机。</div>
     <button class="btn mini" style="margin-top:9px" onclick="exportJSON()">导出备份（30 秒）</button>
   </div>`;
 }
@@ -5066,11 +5073,11 @@ function viewReport(){
       </div>`;
     })()}
     ${(() => {
-      const g = backupGap();
-      if (g < 0) return '';
-      if (backupUnsent()) return `<div style="margin-top:8px;padding:10px 12px;background:#fff8e8;border:1px solid #f5e3bd;border-radius:11px;font-size:11.5px;line-height:1.8;color:#8a6118"><b>${g === 999 ? '导出的文件还没发出去。' : '上次导出 ' + g + ' 天前，没确认发出去。'}</b>文件只在这台手机的下载里，跟账本一起丢。发到自己的聊天收藏，回来点一下：<span style="color:#a5761c;text-decoration:underline;cursor:pointer" onclick="backupSentAsk()">怎么发</span> · <span style="color:#a5761c;text-decoration:underline;cursor:pointer" onclick="markBackupSent()">我已经发出去了</span></div>`;
-      if (g >= 14) return `<div style="margin-top:8px;padding:10px 12px;background:#fdeef1;border:1px solid #f5d3dc;border-radius:11px;font-size:11.5px;line-height:1.8;color:#9d3d55"><b>${g === 999 ? '还没备份过。' : '上次备份是 ' + g + ' 天前。'}</b>手机清缓存、换手机、浏览器抽风，数据就没了，恢复不了。现在点上面「导出备份」，30 秒的事，导完发到聊天收藏里存着。</div>`;
-      return `<div class="hint">上次备份：${g === 0 ? '今天' : g + ' 天前'}，已发出。建议每周导一次。</div>`;
+      const g = backupGap(), ug = backupUnsentGap();
+      if (g < 0 && ug < 0) return '<div class="hint">真正的备份：还没有。手机里自动存的那份跟着手机丢，不算。</div>';
+      if (ug >= 0) return `<div style="margin-top:8px;padding:10px 12px;background:#fff8e8;border:1px solid #f5e3bd;border-radius:11px;font-size:11.5px;line-height:1.8;color:#8a6118"><b>${ug === 999 ? '存的那份备份还没发出去。' : '上次存备份 ' + ug + ' 天前，没确认发出去。'}</b>文件只在这台手机的下载里，跟账本一起丢。发到自己的聊天收藏，回来点一下：<span style="color:#a5761c;text-decoration:underline;cursor:pointer" onclick="backupSentAsk()">怎么发</span> · <span style="color:#a5761c;text-decoration:underline;cursor:pointer" onclick="markBackupSent()">我已经发出去了</span></div>`;
+      if (g === 999 || g >= 14) return `<div style="margin-top:8px;padding:10px 12px;background:#fdeef1;border:1px solid #f5d3dc;border-radius:11px;font-size:11.5px;line-height:1.8;color:#9d3d55"><b>${g === 999 ? '还没真正备份过。' : '上次真正存住是 ' + g + ' 天前。'}</b>手机清缓存、换手机、浏览器抽风，数据就没了，恢复不了。现在点上面「导出备份」，30 秒的事，导完发到聊天收藏里存着。</div>`;
+      return `<div class="hint">上次真正存住备份：${g === 0 ? '今天' : g + ' 天前'}。建议每周导一次。</div>`;
     })()}
   </div>
   `;
@@ -5548,10 +5555,19 @@ function markBackupSent(){
   db.settings.backupSentAt = db.settings.lastBackupAt || TODAY(); saveDB();
   closeModal(); toast('记下了，备份已经离开这台手机'); render();
 }
+/* 备份要「真的离开这台手机」才算数：锚点是发出去那天。
+   手机上自动存到「下载」的那份跟着手机丢，不能当成存好了。 */
 function backupGap(){
-  const lb = db.settings.lastBackupAt || '';
+  const bs = db.settings.backupSentAt || '';
   const n = db.orders.length + db.customers.length;
   if (n < 1) return -1;
+  if (!bs) return 999;
+  return diffDays(bs, TODAY());
+}
+/* 存下来了但还没发出去：从存的那天算，第二天开始提醒 */
+function backupUnsentGap(){
+  if (!backupUnsent()) return -1;
+  const lb = db.settings.lastBackupAt || '';
   if (!lb) return 999;
   return diffDays(lb, TODAY());
 }
