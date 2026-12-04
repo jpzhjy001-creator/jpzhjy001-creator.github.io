@@ -5143,6 +5143,9 @@ function viewReport(){
       onchange="setNextTermDate(this.value)">
     <label class="lb">员工名单（逗号隔开，开单时选谁来算提成）</label>
     <input class="inp" value="${esc(db.settings.staff || '老板娘,员工')}" onchange="db.settings.staff=this.value;saveDB();render()">
+    <label class="lb" style="margin-top:10px">员工版口令（员工那台手机进去要输的）</label>
+    <input class="inp" inputmode="numeric" value="${esc(db.settings.staffPass || '6666')}" onchange="db.settings.staffPass=(this.value||'6666').trim()||'6666';saveDB();render();toast('员工版口令改成 '+db.settings.staffPass+'，一分钟后他们手机会拿到')">
+    <div style="font-size:11.5px;color:#8a6a45;line-height:1.7;margin-top:4px">改完一分钟后生效；已经进去的人这次不会被踢出去。</div>
     <div class="row">
       <div><label class="lb">复购周期（天）</label>
         <input class="inp" type="number" value="${db.settings.cycleDays}" onchange="db.settings.cycleDays=Number(this.value)||35;saveDB();render()"></div>
