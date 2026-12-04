@@ -741,10 +741,10 @@ body{ padding-bottom:calc(var(--kb,0px) + 8px) }
   </div>
 <div class="sec" id="pendWrap" style="display:none">
     <div class="card" style="padding:13px 15px;background:#fff8ee;border:1px solid #f2dfc4">
-      <div style="font-size:12.5px;color:#8a6a45;line-height:1.8"><b style="color:#9a6524">有一单还在往店里送</b><br><span id="pendTxt"></span></div>
+      <div style="font-size:12.5px;color:#8a6a45;line-height:1.8"><b style="color:#9a6524" id="pendHead">有一单还在往店里送</b><br><span id="pendTxt"></span></div>
       <div style="display:flex;gap:9px;margin-top:10px">
         <button class="btn" style="flex:1;font-size:12.5px;margin-top:0;background:linear-gradient(135deg,#f0c88a,#dfa965)" onclick="pendNow()">现在再送一次</button>
-        <button class="btn ghost" style="flex:1;font-size:12.5px;margin-top:0" onclick="pendDrop()">不送了</button>
+        <button class="btn ghost" style="flex:1;font-size:12.5px;margin-top:0" onclick="pendDrop()">都不送了</button>
       </div>
     </div>
   </div>
@@ -959,7 +959,8 @@ function retrySend(){
       if (t) t.textContent = '店里已经收到了';
       if (b) b.textContent = '到店报预约号就行；想改时间，把下面这句发给店主也可以';
       paintExtra('book');
-      PEND_TRY = 0; pendSet(null); paintPend();
+      SEND_FAIL = false;
+      pendDel(SEND_REC); paintPend();
       toast('店里收到了');
     } else {
       if (t) t.textContent = '还是没发出去';
@@ -967,67 +968,129 @@ function retrySend(){
     }
   });
 }
-/* ===== 没递出去的一单：存手机里，自己重试，不用客人记着点（2026-12-04） ===== */
+/* ===== 没递出去的单：存手机里，自己重试，不用客人记着点（2026-12-04）
+   12-04 晚补一刀：原来只存一条。网络差的时候她连约两单（或者约完一单又说要改时间），
+   后一条会把前一条顶掉，前一条就此没了，她手机上还看不出丢了。现在改成能存多条。 ===== */
 var PEND_KEY = 'yeda_pend_v1';
-var PEND_TRY = 0, PEND_TM = null, PEND_MAX = 5;
-function pendGet(){ try { return JSON.parse(localStorage.getItem(PEND_KEY) || 'null'); } catch(e){ return null; } }
-function pendSet(o){ try { if (o) localStorage.setItem(PEND_KEY, JSON.stringify(o)); else localStorage.removeItem(PEND_KEY); } catch(e){} }
-function pendDrop(){
-  if (PEND_TM){ clearTimeout(PEND_TM); PEND_TM = null; }
-  PEND_TRY = 0; pendSet(null); SEND_FAIL = false; SEND_REC = null;
-  paintPend(); paintExtra('book');
-  toast('这单不再重试了；要重约，再点一次在线预约就行');
+var PEND_TM = null, PEND_MAX = 5, PEND_BUSY = false;
+function pendKey(r){ return String((r && r.act) || 'new') + '|' + String((r && r.no) || ''); }
+function pendList(){
+  var v = null;
+  try { v = JSON.parse(localStorage.getItem(PEND_KEY) || 'null'); } catch(e){ v = null; }
+  if (Array.isArray(v)) return v.filter(function(x){ return x && typeof x === 'object'; });
+  if (v && typeof v === 'object'){                 /* 老版只存了一条，照样认 */
+    if (typeof v._t !== 'number') v._t = 0;
+    return [v];
+  }
+  return [];
 }
+function pendSave(arr){
+  try { if (arr && arr.length) localStorage.setItem(PEND_KEY, JSON.stringify(arr)); else localStorage.removeItem(PEND_KEY); } catch(e){}
+}
+function pendGet(){ var a = pendList(); return a.length ? a[0] : null; }
 function pendArm(rec){
-  pendSet(rec); PEND_TRY = 0; paintPend(); pendTry(15000);
+  if (!rec) return;
+  var arr = pendList(), k = pendKey(rec), hit = -1;
+  rec._t = 0; rec._at = rec._at || (new Date()).getTime();
+  for (var i = 0; i < arr.length; i++){ if (pendKey(arr[i]) === k){ hit = i; break; } }
+  if (hit >= 0) arr[hit] = rec; else arr.push(rec);
+  if (arr.length > 8) arr = arr.slice(arr.length - 8);
+  pendSave(arr); paintPend(); pendTry(15000);
+}
+function pendDel(rec){
+  var k = pendKey(rec);
+  pendSave(pendList().filter(function(x){ return pendKey(x) !== k; }));
+}
+function pendLeft(){
+  return pendList().filter(function(x){ return (Number(x._t) || 0) < PEND_MAX; });
 }
 function pendTry(ms){
   if (PEND_TM) clearTimeout(PEND_TM);
   PEND_TM = setTimeout(pendNow, ms);
 }
 function pendNow(){
-  var rec = pendGet();
-  if (!rec){ paintPend(); return Promise.resolve(false); }
-  if (PEND_TRY >= PEND_MAX){ paintPend(); return Promise.resolve(false); }
-  PEND_TRY++;
-  return inboxSend(rec).then(function(ok){
-    if (ok){ pendDone(rec); return true; }
-    var wait = PEND_TRY === 1 ? 15000 : (PEND_TRY === 2 ? 45000 : 120000);
-    paintPend(); pendTry(wait); return false;
+  if (PEND_BUSY) return Promise.resolve(false);
+  var todo = pendLeft();
+  if (!todo.length){ paintPend(); return Promise.resolve(false); }
+  PEND_BUSY = true;
+  var sent = 0;
+  function one(i){
+    if (i >= todo.length) return Promise.resolve();
+    var rec = todo[i];
+    rec._t = (Number(rec._t) || 0) + 1;
+    var k = pendKey(rec);
+    pendSave(pendList().map(function(x){ return pendKey(x) === k ? rec : x; }));
+    return inboxSend(rec).then(function(ok){
+      if (ok){ sent++; pendSent(rec); }
+      return one(i + 1);
+    });
+  }
+  return one(0).then(function(){
+    paintPend();
+    var left = pendLeft();
+    if (left.length){
+      var m = 0;
+      left.forEach(function(x){ m = Math.max(m, Number(x._t) || 0); });
+      pendTry(m <= 1 ? 15000 : (m === 2 ? 45000 : 120000));
+    }
+    PEND_BUSY = false;
+    return sent > 0;
   });
 }
-function pendDone(rec){
-  var r = rec || pendGet();
-  if (PEND_TM){ clearTimeout(PEND_TM); PEND_TM = null; }
-  PEND_TRY = 0; pendSet(null);
-  SEND_FAIL = false; SEND_REC = null;
-  if (r && r.act === 'cancel'){ mineClear(); }
-  else if (r && r.no){ mineSave({ no:r.no, name:r.name, phone:r.phone, date:r.date, time:r.time, service:r.service }); }
-  var m = $('mask');
-  if (m && m.classList.contains('on')){
-    var t = $('popTitle'), b = $('popSub'), c = $('popCode');
-    if (t) t.textContent = (r && r.act === 'move') ? '时间改好了' : ((r && r.act === 'cancel') ? '已经跟店里说了' : '店里已经收到了');
-    if (b) b.textContent = '刚才网络不顺没送达，这会儿补送到了，不用再发一遍';
-    if (c && r && r.no) c.textContent = '预约号 ' + r.no + ' · 到店报这个';
+function pendSent(rec){
+  if (!rec) return;
+  pendDel(rec);
+  if (rec.act === 'cancel'){ mineClear(); }
+  else if (rec.no){ mineSave({ no:rec.no, name:rec.name, phone:rec.phone, date:rec.date, time:rec.time, service:rec.service }); }
+  if (SEND_REC && pendKey(SEND_REC) === pendKey(rec)){
+    SEND_FAIL = false; SEND_REC = null;
+    if (rec.act === 'move'){ MOVE_NO = ''; mvFace(false); }
+    var m = $('mask');
+    if (m && m.classList.contains('on')){
+      var t = $('popTitle'), b = $('popSub'), c = $('popCode');
+      if (t) t.textContent = (rec.act === 'move') ? '时间改好了' : ((rec.act === 'cancel') ? '已经跟店里说了' : '店里已经收到了');
+      if (b) b.textContent = '刚才网络不顺没送达，这会儿补送到了，不用再发一遍';
+      if (c && rec.no) c.textContent = '预约号 ' + rec.no + ' · 到店报这个';
+    }
   }
+  paintExtra('book');
+  toast((rec.act === 'cancel') ? '刚才那句话，店里收到了' : '刚才那一单，店里已经收到了');
+}
+function pendDone(rec){ pendSent(rec); }
+function pendDrop(){
+  if (PEND_TM){ clearTimeout(PEND_TM); PEND_TM = null; }
+  pendSave(null); SEND_FAIL = false; SEND_REC = null;
   paintPend(); paintExtra('book');
-  toast('刚才那一单，店里已经收到了');
+  toast('这几单不再重试了；要重约，再点一次在线预约就行');
+}
+function pendDropOne(no){
+  var arr = pendList().filter(function(x){ return String(x.no || '') !== String(no || ''); });
+  pendSave(arr); paintPend();
+  toast(arr.length ? '这一单就不送了，剩下的还接着送' : '不送了；要重约，再点一次在线预约就行');
 }
 function paintPend(){
-  var w = $('pendWrap'), t = $('pendTxt');
+  var w = $('pendWrap'), t = $('pendTxt'), h = $('pendHead');
   if (!w || !t) return;
-  var rec = pendGet();
-  if (!rec){ w.style.display = 'none'; return; }
-  var head = (rec.act === 'cancel') ? '取消这一单' : (((rec.act === 'move') ? '改到 ' : '') + (rec.date || '') + ' ' + (rec.time || ''));
-  if (rec.act !== 'cancel' && rec.service) head += '　' + rec.service;
-  if (rec.name) head += '（' + rec.name + '）';
-  var st = PEND_TRY === 0 ? '马上会自动再送一次' : ('已经自动试了 ' + PEND_TRY + ' 次，还没通');
-  t.innerHTML = head + '<br><span style="font-size:11.5px;color:#a08056">' + st + '。手机上已经记着，网络好了会自己补上；着急就点下面按钮，或把预约信息发店主微信。</span>';
+  var arr = pendList();
+  if (!arr.length){ w.style.display = 'none'; return; }
+  if (h) h.textContent = (arr.length > 1) ? ('有 ' + arr.length + ' 单还在往店里送') : '有一单还在往店里送';
+  var lines = [];
+  arr.slice(0, 3).forEach(function(rec){
+    var one = '';
+    if (rec.act === 'cancel') one = '取消 ' + (rec.date || '') + (rec.time ? ' ' + rec.time : '') + ' 那一单';
+    else one = (rec.act === 'move' ? '改到 ' : '') + (rec.date || '') + ' ' + (rec.time || '') + (rec.service ? '　' + rec.service : '');
+    if (rec.name) one += '（' + rec.name + '）';
+    var n = Number(rec._t) || 0;
+    one += ' · ' + (n === 0 ? '马上送' : ('试了 ' + n + ' 次'));
+    lines.push(one);
+  });
+  if (arr.length > 3) lines.push('还有 ' + (arr.length - 3) + ' 单没列出来');
+  t.innerHTML = lines.join('<br>') + '<br><span style="font-size:11.5px;color:#a08056">手机上已经记着，网络好了会自己补上；着急就点下面按钮，或把预约信息发店主微信。</span>';
   w.style.display = 'block';
 }
-window.addEventListener('online', function(){ if (pendGet()){ pendNow(); } });
-document.addEventListener('visibilitychange', function(){ if (!document.hidden && pendGet()){ pendNow(); } });
-setTimeout(function(){ if (pendGet()){ paintPend(); pendNow(); } }, 2000);
+window.addEventListener('online', function(){ if (pendList().length){ pendNow(); } });
+document.addEventListener('visibilitychange', function(){ if (!document.hidden && pendList().length){ pendNow(); } });
+setTimeout(function(){ if (pendList().length){ paintPend(); pendNow(); } }, 2000);
 var REF = (function(){
   var m = (location.hash || '').match(/ref=([^&]*)/);
   if (!m) return '';
