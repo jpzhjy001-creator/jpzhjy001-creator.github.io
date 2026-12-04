@@ -6007,7 +6007,12 @@ function b64dec(b64){ return decodeURIComponent(escape(atob(String(b64 || '').re
 function ghUrl(){ return 'https://api.github.com/repos/' + encodeURIComponent(CLOUD.owner) + '/' + encodeURIComponent(CLOUD.repo) + '/contents/' + String(CLOUD.path || 'data/shop.json').split('/').map(encodeURIComponent).join('/'); }
 function ghHead(){ return { 'Authorization':'Bearer ' + CLOUD.token, 'Accept':'application/vnd.github+json', 'Content-Type':'application/json' }; }
 function cloudPull(){
-  return fetch(ghUrl() + '?ref=' + encodeURIComponent(CLOUD.branch || 'main') + '&t=' + Date.now(), { headers: ghHead(), cache:'no-store' })
+  /* 先问「这条分支现在指哪个提交」，再按提交号读文件。
+     原因：直接读 contents?ref=分支 会吃到 GitHub 的边缘缓存 —— 两台手机几乎同时写的时候，
+     后写的那台读到的是几秒前的旧账，合并时看不见对方刚写进去的单，一推就把人家那单盖掉。
+     按提交号读，内容必然属于那个提交，缓存骗不了人。 */
+  const __repoUrl = 'https://api.github.com/repos/' + encodeURIComponent(CLOUD.owner) + '/' + encodeURIComponent(CLOUD.repo);
+  const __readAt = (ref) => fetch(ghUrl() + '?ref=' + ref, { headers: ghHead(), cache:'no-store' })
     .then(r => {
       if (r.status === 404) {
         /* 404 有两种：仓库在、只是还没这份账本（正常，头一次同步）；
@@ -6027,6 +6032,10 @@ function cloudPull(){
         return { obj, sha:j.sha, at, dev };
       });
     });
+  const __br = encodeURIComponent(CLOUD.branch || 'main');
+  return fetch(__repoUrl + '/git/ref/heads/' + __br, { headers: ghHead(), cache:'no-store' })
+    .then(rr => (rr.ok ? rr.json() : null))
+    .then(j => __readAt((j && j.object && j.object.sha) || __br));
 }
 /* 把 GitHub 的洋文错码翻成一句人话：老板娘看到就知道下一步干什么 */
 function cloudErrText(e){
@@ -6075,14 +6084,20 @@ function cloudPush(tryN){
     && !Number((db.settings || {}).cloudAt);
   const run = () => cloudPull().then(cur => {
     const mineAt = Number((db.settings || {}).cloudAt) || 0;
-    if (!merged && cur && cur.obj && (localEmpty || (cur.dev && cur.dev !== DEV_ID && cur.at > mineAt + 3000))) {
-      merged = true;
-      let r = { ord:0, cus:0 };
+    /* 推之前一律先合一遍，不再靠「云端是几秒前写的」去猜。
+       以前只在「云端写入比我上次同步晚 3 秒」时才合：两台手机同一秒各开一单，
+       刚同步过的那台就被判成「云端没变」，拿着自己的账顶着云端最新 sha 写回去，对方那单当场没了。
+       mergeDB 本来就尊重撤销记录（另一台删掉的单不会被合回来），所以每次都合是安全的。 */
+    if (cur && cur.obj) {
+      let r = { ord:0, cus:0, ordDrop:0 };
       try { r = mergeDB(cur.obj) || r; recomputeCust(); } catch(e){}
+      const changed = (Number(r.ord) || 0) + (Number(r.cus) || 0) + (Number(r.ordDrop) || 0);
       saveDB(true);
-      LAST_MERGE = { at: cur.at, ord: Number(r.ord) || 0, cus: Number(r.cus) || 0, when: Date.now() };
-      CLOUD_STATE = { at: Date.now(), msg: '另一台手机也改过账本，已经合到一起' + (LAST_MERGE.ord ? ('（多出 ' + LAST_MERGE.ord + ' 单）') : '') + ((r && r.ordDrop) ? ('；其中 ' + r.ordDrop + ' 单是另一台删掉的，这里也一起删了') : '') };
-      return cloudPull().then(f2 => push(f2 && f2.sha));
+      if (changed) {
+        LAST_MERGE = { at: cur.at, ord: Number(r.ord) || 0, cus: Number(r.cus) || 0, when: Date.now() };
+        CLOUD_STATE = { at: Date.now(), msg: '另一台手机也改过账本，已经合到一起' + (LAST_MERGE.ord ? ('（多出 ' + LAST_MERGE.ord + ' 单）') : '') + ((r && r.ordDrop) ? ('；其中 ' + r.ordDrop + ' 单是另一台删掉的，这里也一起删了') : '') };
+        return cloudPull().then(f2 => push(f2 && f2.sha));
+      }
     }
     return push(cur && cur.sha);
   });
