@@ -6,10 +6,10 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="theme-color" content="#e89bb4">
-<title>野田美甲 · 员工版</title>
+<title>野田美甲 · 美甲师版</title>
 <link rel="manifest" href="manifest-staff.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
-<meta name="apple-mobile-web-app-title" content="野田美甲·员工">
+<meta name="apple-mobile-web-app-title" content="野田美甲·美甲师">
 <meta name="mobile-web-app-capable" content="yes">
 <style>
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -440,7 +440,7 @@ const SOURCES = ['路过/街边', '美团点评', '小红书', '抖音', '老客
 function defaultDB(){
   return {
     version: 1,
-    settings: { shop:'野田美甲', fixedCost:10500, grossRate:0.88, cycleDays:35, remindBefore:3, commission:0.08, staff:'老板娘,员工', closed:[] },
+    settings: { shop:'野田美甲', fixedCost:10500, grossRate:0.88, cycleDays:35, remindBefore:3, commission:0.08, staff:'老板娘,伟大的美甲师1号,伟大的美甲师2号', closed:[] },
     customers: [], orders: [], appointments: [], recharges: [], students: [], leads: [], postLog: {}, trash: [], custHist: [], cards: []
   };
 }
@@ -824,7 +824,7 @@ function custStatus(c){
   return { cls:'bad', txt:'超期' + (-left) + '天' };
 }
 function staffList(){
-  return String(db.settings.staff || '老板娘,员工').split(/[,，、\s]+/).filter(Boolean);
+  return String(db.settings.staff || '老板娘,伟大的美甲师1号,伟大的美甲师2号').split(/[,，、\s]+/).filter(Boolean);
 }
 function nextNodes(n){
   const base = new Date(); base.setHours(0,0,0,0);
@@ -1301,7 +1301,7 @@ function onboardSteps(){
     { k:'cust', done: db.customers.length >= 3, t:'录 3 个老客的档案', d:'有了档案才知道该催谁', go:'customers' },
     { k:'bill', done: db.orders.length >= 1, t:'开第一单试试', d:'选人、点项目、收款，十秒一单', go:'bill' },
     { k:'post', done: posted, t:'发第一条小红书', d:'照着「今天发什么」拍，不用想选题', go:'today' },
-    { k:'com',  done: !!ob.commissionOK, t:'定一个真实的提成比例', d:'默认 8%，按你和员工谈的改一下', go:'report' },
+    { k:'com',  done: !!ob.commissionOK, t:'定一个真实的提成比例', d:'默认 8%，按你和美甲师谈的改一下', go:'report' },
     { k:'qr',   done: !!ob.printed, t:'把预约二维码贴到店里', d:'贴收银台，让客人自己扫', go:'qr' }
   ];
 }
@@ -1494,7 +1494,7 @@ const SEVEN = [
    train:null, tnote:'培训号今天不发。攒三条素材：报名聊天记录、学员练甲片段、工具台——第 6 天那条要用。'},
   {d:6,
    city:{c:'灵慈街上班的 中午来做刚好', t:'把地理位置变成理由：几点出门、做完几点回公司、午休够不够。附近的人才会有行动。', h:'从街口走到店门口的 15 秒短视频', at:'12:30'},
-   train:{c:'学完美甲一个月能挣多少', t:'说真实数字：店里员工什么底薪、提成怎么算、泉州这边新手大概什么水平。不吹，吹了到店就露馅。', h:'店里员工在做甲的画面', at:'21:00'}},
+   train:{c:'学完美甲一个月能挣多少', t:'说真实数字：店里美甲师什么底薪、提成怎么算、泉州这边新手大概什么水平。不吹，吹了到店就露馅。', h:'店里美甲师在做甲的画面', at:'21:00'}},
   {d:7,
    city:{c:'这周有3个人问我同一个问题', t:'把评论区和私信里被问最多的问题做成问答。等于替下一个犹豫的人先回答了。', h:'文字图就行，字要大', at:'20:30'},
    train:{c:'报名前必须问清楚的4件事', t:'反套路：问包不包上手、有没有真客练、学不会怎么办、能不能看往期学员现在在哪做。敢让人问的才靠谱。', h:'往期学员作品（有授权才发）', at:'21:00'}}
@@ -3763,7 +3763,7 @@ function min2hhmm(m){
   m = Math.max(0, Math.round(m));
   return String(Math.floor(m / 60) % 24).padStart(2,'0') + ':' + String(m % 60).padStart(2,'0');
 }
-/* 店里的人：老板娘 + 员工，一人一个工位 */
+/* 店里的人：老板娘 + 美甲师，一人一个工位 */
 function staffList(){
   const s = String((db.settings && db.settings.staff) || '老板娘');
   const a = s.split(/[,，、\/\s]+/).filter(Boolean);
@@ -4994,7 +4994,7 @@ function viewReport(){
     <div class="kv"><span class="k">5万目标还差</span><b>¥${money(Math.max(0,50000-rev))}</b></div>
     <div class="kv"><span class="k">储值余额合计（你的负债）</span><b>¥${money(balTotal)}</b></div>
     <div class="kv"><span class="k">本月新充卡（${mRecPeople}人，预收款）</span><b style="color:var(--green)">¥${money(mRecSum)}</b></div>
-    <div class="kv"><span class="k">本月员工提成（按流水 ${Math.round((Number(db.settings.commission)||0)*100)}%）</span><b>¥${money(rev*(Number(db.settings.commission)||0))}</b></div>
+    <div class="kv"><span class="k">本月美甲师提成（按流水 ${Math.round((Number(db.settings.commission)||0)*100)}%）</span><b>¥${money(rev*(Number(db.settings.commission)||0))}</b></div>
     <div class="kv"><span class="k">该催的客人</span><b>${due} 人</b></div>
   </div>
 
@@ -5123,7 +5123,7 @@ function viewReport(){
     <input class="inp" type="number" id="s_fixed" value="${fixed}" onchange="db.settings.fixedCost=Number(this.value)||0;saveDB();render()">
     <label class="lb">毛利率（美甲一般 0.85 - 0.9）</label>
     <input class="inp" type="number" step="0.01" id="s_rate" value="${rate}" onchange="db.settings.grossRate=Number(this.value)||0.88;saveDB();render()">
-    <label class="lb">员工提成比例（按流水算，0.08 = 8%）</label>
+    <label class="lb">美甲师提成比例（按流水算，0.08 = 8%）</label>
     <input class="inp" type="number" step="0.01" value="${Number(db.settings.commission)||0}" onchange="db.settings.commission=Number(this.value)||0;db.settings.onboard=Object.assign({},db.settings.onboard||{},{commissionOK:true});saveDB();render()">
     <label class="lb">每天最多接几单（两个工位一般 10，一周排班条按这个算满没满）</label>
     <input class="inp" type="number" value="${dayCapNum()}" onchange="db.settings.dayCap=Math.max(1,Math.min(30,Number(this.value)||10));saveDB();render()">
@@ -5135,10 +5135,10 @@ function viewReport(){
     <label class="lb">下期哪天开课（排队的人要听这个日子）</label>
     <input class="inp" type="date" id="s_nextterm" value="${nextTerm()}" style="font-size:16px"
       onchange="setNextTermDate(this.value)">
-    <label class="lb">员工名单（逗号隔开，开单时选谁来算提成）</label>
-    <input class="inp" value="${esc(db.settings.staff || '老板娘,员工')}" onchange="db.settings.staff=this.value;saveDB();render()">
-    <label class="lb">员工版口令（美甲师在她们自己手机上进这个，没改过就是 6666）</label>
-    <input class="inp" type="text" value="${esc(db.settings.staffPass || '6666')}" onchange="db.settings.staffPass=String(this.value||'6666').trim()||'6666';saveDB();toast('员工口令改成 '+db.settings.staffPass)">
+    <label class="lb">美甲师名单（逗号隔开，开单时选谁来算提成）</label>
+    <input class="inp" value="${esc(db.settings.staff || '老板娘,伟大的美甲师1号,伟大的美甲师2号')}" onchange="db.settings.staff=this.value;saveDB();render()">
+    <label class="lb">美甲师版口令（美甲师在她们自己手机上进这个，没改过就是 6666）</label>
+    <input class="inp" type="text" value="${esc(db.settings.staffPass || '6666')}" onchange="db.settings.staffPass=String(this.value||'6666').trim()||'6666';saveDB();toast('美甲师口令改成 '+db.settings.staffPass)">
     <div class="hint">改了以后要等一分钟（下次对账才生效）；已经在里面的美甲师不会被踢出来，下次重开手机才要新口令。</div>
     <div class="row">
       <div><label class="lb">复购周期（天）</label>
@@ -6822,7 +6822,7 @@ function inboxBar(){
   </div>`;
 }
 
-/* 另一台手机（员工那台）记了账：每分钟、切回页面时自己拉一次，合并只加不删 */
+/* 另一台手机（美甲师那台）记了账：每分钟、切回页面时自己拉一次，合并只加不删 */
 let __autoSyncBusy = false;
 function autoSync(silent){
   if (typeof cloudReady !== 'function' || !cloudReady() || __autoSyncBusy) return;
@@ -6841,7 +6841,7 @@ function autoSync(silent){
   }).catch(function(){}).then(function(){ __autoSyncBusy = false; });
 }
 
-/* ===================== 员工版 =====================
+/* ===================== 美甲师版 =====================
    同一份账本，只留干活要用的四件事：今天、排班、开单、我的。
    店里进了多少钱、保本、成本、培训、别的客人档案，这一版不显示。
    ================================================= */
@@ -6853,13 +6853,30 @@ function staffPassNow(){ return String((db && db.settings && db.settings.staffPa
 function myName(){
   const s = staffWhoSaved(), l = staffList();
   if (s && l.indexOf(s) >= 0) return s;
-  return l[1] || l[0] || '员工';
+  return l[1] || l[0] || '伟大的美甲师1号';
 }
-/* 开单默认记给谁：员工版永远默认当前这个人，别一开单就记到老板娘头上 */
+/* 开单默认记给谁：美甲师版永远默认当前这个人，别一开单就记到老板娘头上 */
 function staffDef(){ return myName(); }
 function staffGateOK(){ try { return sessionStorage.getItem(S_UNLOCK) === '1'; } catch(e){ return true; } }
+/* 这台手机的免口令票：认人 + 认口令。口令一改、人被移出名单，票立刻作废。 */
+const S_KEEP = 'yeda_staff_keep_v1';
+function staffKeepInfo(){ try { return JSON.parse(localStorage.getItem(S_KEEP) || 'null'); } catch(e){ return null; } }
+function staffKeepOK(){
+  const k = staffKeepInfo();
+  if (!k || !(Number(k.exp) > Date.now())) return false;
+  if (k.ph !== passKey(staffPassNow())) return false;
+  if (k.who && staffList().indexOf(k.who) < 0) return false;
+  if (k.who) { try { localStorage.setItem(S_WHO, k.who); } catch(e){} }
+  return true;
+}
+function staffKeepSet(on, who){
+  try {
+    if (on) localStorage.setItem(S_KEEP, JSON.stringify({ exp: Date.now() + 30 * 86400000, ph: passKey(staffPassNow()), who: who }));
+    else localStorage.removeItem(S_KEEP);
+  } catch(e){}
+}
 function staffEnter(){ try { sessionStorage.setItem(S_UNLOCK, '1'); } catch(e){} }
-function staffOut(){ try { sessionStorage.removeItem(S_UNLOCK); } catch(e){} location.reload(); }
+function staffOut(){ try { sessionStorage.removeItem(S_UNLOCK); } catch(e){} try { staffKeepSet(false); } catch(e){} location.reload(); }
 
 var SBODY0 = '', SPICK = '';
 function showStaffLock(){
@@ -6867,9 +6884,13 @@ function showStaffLock(){
   SPICK = staffWhoSaved();
   document.body.innerHTML = '<div style="min-height:100vh;min-height:100dvh;display:flex;align-items:center;justify-content:center;padding:24px;background:#fdf7f9">'
     + '<div style="width:100%;max-width:340px;background:#fff;border:1px solid #f2e6ea;border-radius:18px;padding:22px 20px;box-shadow:0 10px 30px rgba(190,140,160,.12)">'
-    + '<div style="font-size:17px;font-weight:700;color:#3a2a31">野田美甲 · 员工版</div>'
+    + '<div style="font-size:17px;font-weight:700;color:#3a2a31">野田美甲 · 美甲师版</div>'
     + '<div style="font-size:12px;color:#9b8791;margin-top:5px;line-height:1.7">先点一下你的名字，再输店里的口令</div>'
     + '<div id="whoBtns" style="display:flex;flex-wrap:wrap;gap:8px;margin-top:13px"></div>'
+    + '<div style="display:flex;align-items:flex-start;gap:8px;margin-top:12px;font-size:12px;color:#7d6b73;line-height:1.6">'
+    + '<input id="sKeep" type="checkbox" checked style="width:16px;height:16px;margin-top:2px;accent-color:#c2687f">'
+    + '<label for="sKeep">这台手机记住我，30 天内点开直接进，不用再输口令（手机不外借就勾着）</label>'
+    + '</div>'
     + '<input id="sPwd" type="password" inputmode="numeric" autocomplete="off" placeholder="口令" style="width:100%;margin-top:13px;padding:12px 14px;font-size:17px;border:1px solid #f0dfe5;border-radius:12px;outline:none;background:#fdf9fb;font-family:inherit">'
     + '<div id="sErr" style="font-size:12px;color:#dd5470;margin-top:7px;height:16px"></div>'
     + '<button onclick="tryStaffIn()" style="width:100%;margin-top:4px;padding:13px;font-size:15px;font-weight:600;color:#fff;background:#c2687f;border:0;border-radius:12px;font-family:inherit">进去干活</button>'
@@ -6894,6 +6915,8 @@ function tryStaffIn(){
   if (!SPICK) { if (err) err.textContent = '先点一下你的名字'; return; }
   if (passKey(v) !== passKey(staffPassNow())) { if (err) err.textContent = '口令不对，再试一次'; if (el) { el.value = ''; el.focus(); } return; }
   setStaffWho(SPICK);
+  const _k = document.getElementById('sKeep');
+  staffKeepSet(!_k || _k.checked, SPICK);
   staffEnter();
   document.body.innerHTML = SBODY0 || '';
   startStaff();
@@ -6913,7 +6936,7 @@ function startStaff(){
       window.addEventListener('online', function(){ staffSync(true); if (CLOUD.pending) cloudPush(1); });
     }
   }
-  /* 客人自己在手机上约的，员工这边也要看得见 */
+  /* 客人自己在手机上约的，美甲师这边也要看得见 */
   if (typeof inboxScan === 'function' && inhReady()){
     setTimeout(function(){ inboxScan(true); }, 2000);
     if (!window.__inboxTimer) window.__inboxTimer = setInterval(function(){ if (inhReady()) inboxScan(true); }, 60 * 1000);
@@ -6941,9 +6964,9 @@ function staffSync(silent){
       const beforeN = (db.orders || []).length;
       const beforeStaff = String((db.settings || {}).staff || '');
       try { applyObj(res.obj, 'merge'); } catch(e){ return; }
-      /* 店里的规矩以老板娘那台为准：员工名单、员工口令、提成比例、店休日。
-         员工这台本来就没有设置入口，照她的来不会打架；不这么做，老板娘新加的人、
-         新改的口令，员工手机上永远看不到。 */
+      /* 店里的规矩以老板娘那台为准：美甲师名单、美甲师口令、提成比例、店休日。
+         美甲师这台本来就没有设置入口，照她的来不会打架；不这么做，老板娘新加的人、
+         新改的口令，美甲师手机上永远看不到。 */
       try {
         if (res.obj.settings){
           const s = res.obj.settings;
@@ -6988,7 +7011,7 @@ function staffCloudCard(){
     + '<button class="btn ghost mini" style="margin-top:8px;color:#8a6118;border-color:#ead9ac" onclick="staffCloudAsk()">我自己填（问老板娘要三样）</button>'
     + '</div>';
 }
-/* 接不上账本时，员工自己也能填：账本在谁名下、仓库名、令牌。
+/* 接不上账本时，美甲师自己也能填：账本在谁名下、仓库名、令牌。
    三样东西老板娘那边「报表 → 云端」页面都能看到，发个截图就行。 */
 function staffCloudAsk(){
   const o = prompt('① 账本在谁名下（GitHub 用户名，老板娘那个）', CLOUD.owner || '');
@@ -7010,7 +7033,7 @@ function staffCloudAsk(){
     if (!Number(CLOUD.lastOk)) toast('还没连上：用户名、仓库名、令牌再对一遍');
   }, 6000);
 }
-/* 员工版头一条只报「我」的数：做了几单、这个月多少钱、提成大概多少 */
+/* 美甲师版头一条只报「我」的数：做了几单、这个月多少钱、提成大概多少 */
 function updateMeter(){
   const t = TODAY(), m = t.slice(0,7), me = myName();
   const rate = Number((db.settings && db.settings.commission) || 0.08) || 0.08;
@@ -7145,7 +7168,7 @@ function viewMe(){
     + '<div class="h2">最近做过的 <span class="more">共 ' + mine.length + ' 单</span></div>'
     + '<div class="card">' + rows + '</div>'
     + '<button class="btn ghost" style="margin-top:14px" onclick="staffSwitchWho()">换个人用这台手机</button>'
-    + '<button class="btn ghost" style="margin-top:8px;color:#c4707f;border-color:#f2dbe0" onclick="staffOut()">退出员工版</button>'
+    + '<button class="btn ghost" style="margin-top:8px;color:#c4707f;border-color:#f2dbe0" onclick="staffOut()">退出美甲师版</button>'
     + '<div class="hint">这台手机换人用时点「换个人」，别让下一单记错人。手上没结的单会先挂着，换回来还能接着收。</div>';
 }
 function staffSwitchWho(){
@@ -7204,7 +7227,10 @@ function startApp(){
 if ('serviceWorker' in navigator && location.protocol === 'https:'){
   window.addEventListener('load', function(){ navigator.serviceWorker.register('sw.js').catch(function(){}); });
 }
-if (staffGateOK()) startStaff(); else showStaffLock();
+if (staffGateOK() || staffKeepOK()) {
+  try { sessionStorage.setItem(S_UNLOCK, '1'); } catch(e){}
+  startStaff();
+} else showStaffLock();
 </script>
 </body>
 </html>
