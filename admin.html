@@ -3159,11 +3159,16 @@ function saveStudent(){
   const paid = Number(g('st_paid')) || 0;
   const start = g('st_start') || TODAY();
   if (!g('st_name')) { toast('至少填姓名'); return; }
+  /* 首付不是学费：钱没交清就是定金，锁个位，人还没进门就不该算「在读」、也不该开始跑天数。
+     收款日记今天，不能记到开课那天——开课日在未来时，这笔钱会跑到下个月的账上。 */
+  const _fee = Number(g('st_fee')) || 3980;
+  const _onlyDep = paid < _fee;
   db.students.push({ id: uid(), name: g('st_name'), phone: g('st_phone'), course,
-    start, fee: Number(g('st_fee')) || 3980, paid,
-    payments: paid > 0 ? [{ date: start, amount: paid }] : [],
-    status:'在读', source: g('st_src'), note:'' });
-  saveDB(); closeModal(); render(); toast('学员已建档');
+    start: _onlyDep ? '' : start, fee: _fee, paid,
+    payments: paid > 0 ? [{ date: TODAY(), amount: paid, type: _onlyDep ? '定金' : '学费' }] : [],
+    status: _onlyDep ? '待开课' : '在读', holdDate: _onlyDep ? TODAY() : '', source: g('st_src'), note:'' });
+  saveDB(); closeModal(); render();
+  toast('学员已建档' + (_onlyDep ? (paid > 0 ? '，' + money(paid) + ' 先记定金；她进门那天点「开课了」' : '；她进门那天点「开课了」') : ''));
 }
 function openStart(id){
   const s = db.students.find(x => x.id === id);
