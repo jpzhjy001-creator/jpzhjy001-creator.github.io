@@ -6825,6 +6825,25 @@ function inboxBar(){
   </div>`;
 }
 
+/* 另一台手机（员工那台）记了账：每分钟、切回页面时自己拉一次，合并只加不删 */
+let __autoSyncBusy = false;
+function autoSync(silent){
+  if (typeof cloudReady !== 'function' || !cloudReady() || __autoSyncBusy) return;
+  __autoSyncBusy = true;
+  cloudPull().then(function(res){
+    if (!res || !res.obj) return;
+    const localAt = Number((db.settings || {}).cloudAt) || 0;
+    if (res.at > localAt + 1000){
+      const beforeN = (db.orders || []).length;
+      try { applyObj(res.obj, 'merge'); } catch(e){ return; }
+      LAST_MERGE = { at: res.at, ord: (db.orders || []).length - beforeN, cus: 0, when: Date.now() };
+      if (!silent) toast('另一台手机记了 ' + ((db.orders || []).length - beforeN) + ' 单，已经合进来');
+      render();
+      cloudPush(1);
+    }
+  }).catch(function(){}).then(function(){ __autoSyncBusy = false; });
+}
+
 /* ========== 启动 ========== */
 function startApp(){
   kbAdapt();
@@ -6837,6 +6856,16 @@ function startApp(){
     window.addEventListener('online', () => { if (cloudReady() && CLOUD.pending) cloudPush(1); });
   }
   render();
+  /* 另一台手机的新单：每分钟对一次，切回页面也对一次 */
+  if (typeof cloudReady === 'function' && cloudReady()){
+    setTimeout(function(){ autoSync(true); }, 2500);
+    if (!window.__autoSyncT) window.__autoSyncT = setInterval(function(){ autoSync(true); }, 60000);
+    if (!window.__autoSyncVis){
+      window.__autoSyncVis = true;
+      document.addEventListener('visibilitychange', function(){ if (!document.hidden) autoSync(true); });
+      window.addEventListener('focus', function(){ autoSync(true); });
+    }
+  }
   if (typeof CFG_IMPORTED !== 'undefined' && CFG_IMPORTED) { toast('云端配置已导入，今天会自动存一份'); setTimeout(() => cloudPush(1), 1200); }
   /* 每天第一份自动备份：等页面画完再存，别抢首屏 */
   if (typeof autoBakRun === 'function') setTimeout(autoBakRun, 2200);
