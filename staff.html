@@ -574,11 +574,18 @@ function awayBar(){
     <div style="font-size:13px;font-weight:700;color:#b4623f">${w.days} 天没开这个本子</div>
     <div style="font-size:11.5px;line-height:1.8;color:#8a6350;margin-top:3px">上次打开是 ${esc(String(w.since).slice(5))}。这期间${bits.length ? '有 ' + bits.join('、') : '没有欠着的事'}，${tail}。</div>
     <div class="row" style="margin-top:10px">
-      ${w.stale ? `<button class="btn mini" style="flex:1;margin:0" onclick="go('appts')">先清老单</button>` : ''}
+      ${w.stale ? `<button class="btn mini" style="flex:1;margin:0" onclick="ostaleFocus()">先清老单</button>` : ''}
       ${w.due ? `<button class="btn mini ghost" style="flex:1;margin:0" onclick="go('customers')">去催客人</button>` : ''}
       <button class="btn mini ghost" style="flex:1;margin:0" onclick="awayOK()">知道了</button>
     </div>
   </div>`;
+}
+function ostaleFocus(){
+  try { go('today'); } catch(e){}
+  setTimeout(function(){
+    var el = document.getElementById('ostaleBox');
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }, 140);
 }
 function awayOK(){
   AWAY_OFF = true;
@@ -889,7 +896,7 @@ function render(){
   $('#topdate').textContent = (() => { const d = new Date(); return (d.getMonth()+1)+'月'+d.getDate()+'日 周'+WK[d.getDay()]; })();
   const view = { today:viewToday, bill:viewBill, appts:viewAppts, me:viewMe }[ui.tab] || viewToday;
   IN_RENDER = true;
-  $('#app').innerHTML = (ui.tab === 'today' ? (inboxErrBar() + relayBar() + inboxBar()) : '') + saveFailBar() + view();
+  $('#app').innerHTML = (ui.tab === 'today' ? (awayBar() + inboxErrBar() + relayBar() + inboxBar()) : '') + saveFailBar() + view();
   IN_RENDER = false;
   $$('.nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === ui.tab));
   if (ui.tab === 'bill') updateBillSum();
@@ -7155,6 +7162,24 @@ function staffApptRow(a, me, withBtn){
     + ((withBtn && st === '待服务') ? (staffPhone(a) + '<button class="btn mini" style="white-space:nowrap" onclick="billFromAppt(' + "'" + a.id + "'" + ')">开单</button>') : '')
     + '</div>';
 }
+function staffOverdueHTML(overdue, overdue7, t){
+  if (!overdue.length) return '';
+  var rows = overdue.slice(0, 4).map(function(a){
+    return '<div class="item">'
+      + '<div class="av" style="background:#fdeef1;color:#b5566f;font-size:13px">' + esc(String(a.date).slice(8)) + '</div>'
+      + '<div class="mid"><div class="n1">' + esc(a.name) + ' <span style="font-size:11px;font-weight:400;color:var(--muted)">' + esc(a.time) + '</span></div>'
+      + '<div class="n2"><b style="color:#c4707f;font-weight:600">' + diffDays(a.date, t) + ' 天前</b> · ' + esc(String(a.date).slice(5)) + ' · ' + esc(a.service || '没写项目') + '</div></div>'
+      + '<button class="btn mini" style="white-space:nowrap" onclick="doneAppt(\'' + a.id + '\')">来了</button>'
+      + '<button class="btn mini ghost" style="color:#c4707f;border-color:#f2dbe0;white-space:nowrap" onclick="markNoShow(\'' + a.id + '\')">没来</button>'
+      + '</div>';
+  }).join('');
+  var more = overdue.length > 4 ? '<div class="hint">还有 ' + (overdue.length - 4) + ' 单没列出来，处理完再进来。</div>' : '';
+  var batch = overdue7.length ? '<button class="btn ghost mini" style="width:100%;margin:2px 0 6px;color:#8a7f85" onclick="clearStale()">把 7 天前的 ' + overdue7.length + ' 单一起标为没来</button>' : '';
+  return '<div class="h2" id="ostaleBox">约了没来 ' + overdue.length + ' 单 <span class="more">点「没来」就清掉</span></div>'
+    + '<div class="card">' + rows + more + batch
+    + '<div class="hint">日子过了还挂着「待服务」的都在这里。她真来了点「来了」，没来点「没来」——不点就一直跟着你。</div>'
+    + '</div>';
+}
 function viewToday(){
   const t = TODAY(), me = myName();
   const pend = db.appointments.filter(function(a){ return a.date === t && a.status === '待服务' && apptUsesStaff(a, me); })
@@ -7163,6 +7188,10 @@ function viewToday(){
   const doneAppts = db.appointments.filter(function(a){ return a.date === t && a.status === '已完成' && apptUsesStaff(a, me); });
   const myOrders = db.orders.filter(function(o){ return o.date === t && o.staff === me; });
   const myMoney = myOrders.reduce(function(s,o){ return s + Number(o.amount||0); }, 0);
+  /* 她这台手机也要看见「约了没来」：几天不开机，老单不能凭空消失（2026-12-04 补） */
+  const overdue = db.appointments.filter(function(a){ return a.date < t && a.status === '待服务' && apptUsesStaff(a, me); })
+    .sort(function(a,b){ return (b.date + b.time).localeCompare(a.date + a.time); });
+  const overdue7 = overdue.filter(function(a){ return diffDays(a.date, t) > 7; });
   const nowD = new Date(), nowMin = nowD.getHours() * 60 + nowD.getMinutes();
   const next = pend.filter(function(a){ return hhmm2min(a.time) >= nowMin - 10; })[0] || null;
   const head = pend.length
@@ -7186,6 +7215,7 @@ function viewToday(){
         + '<div style="flex:1"><div style="font-size:16px;font-weight:700;color:#3d3237">' + doneAppts.length + ' 位</div><div style="font-size:10.5px;color:#b3a1aa">标了已完成</div></div>'
       + '</div>'
     + '</div>'
+    + staffOverdueHTML(overdue, overdue7, t)
     + '<div class="h2">接下来的客人 <span class="more">' + pend.length + ' 单</span></div>'
     + '<div class="card">' + rows + '</div>'
     + (doneRows ? ('<div class="h2">今天开过的单</div><div class="card">' + doneRows + '</div>') : '')
