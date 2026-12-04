@@ -6,19 +6,23 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="theme-color" content="#e89bb4">
-<title>野田美甲 · 门店管理</title>
+<title>野田美甲 · 门店管理</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-title" content="野田美甲">
+<meta name="mobile-web-app-capable" content="yes">
 <style>
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 :root{
 --pink:#e89bb4;--deep:#c2687f;--bg:#fdf7f9;--card:#fff;
 --text:#3a2a31;--muted:#9b8791;--line:#f2e6ea;--green:#3fa87a;--amber:#dd9a2e;--red:#dd5470;
---kb:0px;
+--kb:0px;--sat:env(safe-area-inset-top,0px);
 }
 html,body{margin:0;padding:0}
 body{background:var(--bg);color:var(--text);font-size:15px;line-height:1.5;
 font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif}
-#app{max-width:600px;margin:0 auto;padding:70px 14px 96px}
-.topbar{position:fixed;top:0;left:0;right:0;height:56px;z-index:60;
+#app{max-width:600px;margin:0 auto;padding:calc(70px + var(--sat)) 14px 96px}
+.topbar{position:fixed;top:0;left:0;right:0;height:calc(56px + var(--sat));padding-top:var(--sat);z-index:60;
 background:rgba(253,247,249,.95);backdrop-filter:blur(12px);border-bottom:1px solid var(--line);
 display:flex;align-items:center;justify-content:center}
 .topbar .tt{font-weight:600;font-size:17px;letter-spacing:.5px}
@@ -95,7 +99,7 @@ background:rgba(58,42,49,.92);color:#fff;padding:10px 18px;border-radius:20px;fo
 opacity:0;transition:opacity .25s;pointer-events:none}
 .toast.on{opacity:1}
 /* 实时计量条 */
-.meter{position:fixed;top:58px;left:0;right:0;height:31px;z-index:55;
+.meter{position:fixed;top:calc(58px + var(--sat));left:0;right:0;height:31px;z-index:55;
 display:flex;align-items:center;justify-content:center;gap:11px;
 font-size:11.5px;letter-spacing:.2px;color:#a3869a;
 background:rgba(253,247,250,.9);
@@ -105,7 +109,7 @@ border-bottom:1px solid rgba(120,60,85,.05)}
 .meter i{width:1px;height:10px;background:#e9d5dd;display:block}
 /* 顶部导航与计量条：sticky 吸顶 */
 .topbar{position:sticky;top:0;left:auto;right:auto}
-.meter{position:sticky;top:58px}
+.meter{position:sticky;top:calc(58px + var(--sat))}
 #app{padding-top:16px}
 /* 近 14 天柱状 */
 .trend{display:flex;align-items:flex-end;gap:4px;height:118px;margin:2px 0 0}
@@ -130,7 +134,7 @@ body{
 
 /* 顶栏 */
 .topbar{
-  height:58px; background:rgba(255,255,255,.78);
+  height:calc(58px + var(--sat)); padding-top:var(--sat); background:rgba(255,255,255,.78);
   -webkit-backdrop-filter:saturate(180%) blur(20px); backdrop-filter:saturate(180%) blur(20px);
   border-bottom:1px solid rgba(120,60,85,.06);
   box-shadow:0 1px 0 rgba(255,255,255,.6) inset;
@@ -442,7 +446,7 @@ const SOURCES = ['路过/街边', '美团点评', '小红书', '抖音', '老客
 function defaultDB(){
   return {
     version: 1,
-    settings: { shop:'野田美甲', fixedCost:10500, grossRate:0.88, cycleDays:35, remindBefore:3, commission:0.08, staff:'老板娘,员工', closed:[] },
+    settings: { shop:'野田美甲', fixedCost:10500, grossRate:0.88, cycleDays:35, remindBefore:3, commission:0.08, staff:'老板娘,伟大的美甲师1号,伟大的美甲师2号', closed:[] },
     customers: [], orders: [], appointments: [], recharges: [], students: [], leads: [], postLog: {}, trash: [], custHist: [], cards: []
   };
 }
@@ -574,7 +578,7 @@ function awayBar(){
     : '上次开单是 <b>' + w.idle + '</b> 天前');
   return `<div class="card" style="background:#fff7f2;border:1px solid #f2d6c8;padding:13px 14px">
     <div style="font-size:13px;font-weight:700;color:#b4623f">${w.days} 天没开这个本子</div>
-    <div style="font-size:11.5px;line-height:1.8;color:#8a6350;margin-top:3px">上次打开是 ${esc(String(w.since).slice(5))}。这期间${bits.length ? bits.join('、') : '没有欠着的事'}，${tail}。</div>
+    <div style="font-size:11.5px;line-height:1.8;color:#8a6350;margin-top:3px">上次打开是 ${esc(String(w.since).slice(5))}。这期间${bits.length ? '有 ' + bits.join('、') : '没有欠着的事'}，${tail}。</div>
     <div class="row" style="margin-top:10px">
       ${w.stale ? `<button class="btn mini" style="flex:1;margin:0" onclick="go('appts')">先清老单</button>` : ''}
       ${w.due ? `<button class="btn mini ghost" style="flex:1;margin:0" onclick="go('customers')">去催客人</button>` : ''}
@@ -592,20 +596,27 @@ function awayOK(){
    超过 7 天没导出就在首页顶上一句 + 一个按钮 */
 function bakNudgeBar(){
   if (DB_BROKEN || DATA_LOST) return '';
-  const g = backupGap();
   const n = (db.orders||[]).length + (db.customers||[]).length;
-  /* 导出了但没发出去：文件还在本机，等于没备份。第二天就提醒，比拖到 7 天强 */
-  if (backupUnsent() && g >= 1 && g < 7) {
+  if (n < 1) return '';
+  /* 存下来了但没发出去：第二天就提醒，比拖到 7 天强 */
+  const ug = backupUnsentGap();
+  if (ug >= 1 && ug < 7) {
     return `<div class="card" style="background:#fffdf6;border:1px solid #f0e2c2;padding:12px 13px">
-      <div style="font-size:12px;font-weight:700;color:#9a6a1e">${g} 天前导出过备份，但没发出去</div>
-      <div style="font-size:11.5px;line-height:1.75;color:#8a6f38;margin-top:3px">那个文件还躺在这台手机里，跟账本一起丢。发到自己的聊天收藏里才算存住。</div>
+      <div style="font-size:12px;font-weight:700;color:#9a6a1e">${ug} 天前存的那份备份，还在手机里没发出去</div>
+      <div style="font-size:11.5px;line-height:1.75;color:#8a6f38;margin-top:3px">那个文件跟账本一起丢。发到自己的聊天收藏里才算存住。${backupGap() >= 7 ? `<br><b>上次真正存住：${backupGap() === 999 ? '一次都没有' : backupGap() + ' 天前'}</b>，别再往后拖了。` : ''}</div>
       <button class="btn mini" style="margin-top:9px" onclick="backupSentAsk()">怎么发，再说一遍</button>
     </div>`;
   }
+  const g = backupGap();
   if (g < 7) return '';
+  /* 还没真正存过：新店头一周先别催 */
+  if (g === 999) {
+    const first = (db.orders||[]).map(o => String(o.date)).sort()[0] || '';
+    if (!first || diffDays(first, TODAY()) < 7) return '';
+  }
   return `<div class="card" style="background:#fffdf6;border:1px solid #f0e2c2;padding:12px 13px">
-    <div style="font-size:12px;font-weight:700;color:#9a6a1e">${g === 999 ? '这台还没导出过备份' : '上次导出备份是 ' + g + ' 天前'}</div>
-    <div style="font-size:11.5px;line-height:1.75;color:#8a6f38;margin-top:3px">这 ${n} 条记录只存在这台手机的浏览器里，清一次缓存就没了。</div>
+    <div style="font-size:12px;font-weight:700;color:#9a6a1e">${g === 999 ? '这台手机还没真正存过备份' : '上次真正存住备份是 ' + g + ' 天前'}</div>
+    <div style="font-size:11.5px;line-height:1.75;color:#8a6f38;margin-top:3px">每天开门会自动在「下载」里存一份，但那份跟手机一起丢。这 ${n} 条记录得有一份离开这台手机。</div>
     <button class="btn mini" style="margin-top:9px" onclick="exportJSON()">导出备份（30 秒）</button>
   </div>`;
 }
@@ -715,6 +726,16 @@ function saveFailBar(){
 function cloudWarnBar(){
   try {
     if (!cloudReady()) return '';
+    if (!navigator.onLine){
+      return `<div class="card" style="background:#fdf6e9;border:1px solid #f0dfbc">
+      <div style="font-weight:700;font-size:13.5px;color:#8a6118">这台手机现在没网</div>
+      <div style="font-size:11.5px;line-height:1.8;color:#8a6d3b;margin-top:4px">单子照样能开，都存在这台手机里。等有网了会自己补到云端，不用管它。</div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-top:9px">
+        <button class="btn mini" style="width:100%;margin:0;padding:9px 2px;font-size:11.5px" onclick="cloudNow()">现在有网了，重试</button>
+        <button class="btn mini ghost" style="width:100%;margin:0;padding:9px 2px;font-size:11.5px" onclick="exportJSON()">先导一份留着</button>
+      </div>
+    </div>`;
+    }
     if (!(CLOUD_STATE && CLOUD_STATE.bad)) return '';
     const msg = CLOUD_STATE.msg || '没连上云端';
     const when = CLOUD.lastOk ? ('上次存上：' + new Date(CLOUD.lastOk).toLocaleString('zh-CN')) : '这台手机还一次都没存上过';
@@ -819,7 +840,7 @@ function custStatus(c){
   return { cls:'bad', txt:'超期' + (-left) + '天' };
 }
 function staffList(){
-  return String(db.settings.staff || '老板娘,员工').split(/[,，、\s]+/).filter(Boolean);
+  return String(db.settings.staff || '老板娘,伟大的美甲师1号,伟大的美甲师2号').split(/[,，、\s]+/).filter(Boolean);
 }
 function nextNodes(n){
   const base = new Date(); base.setHours(0,0,0,0);
@@ -874,7 +895,7 @@ function render(){
   $('#topdate').textContent = (() => { const d = new Date(); return (d.getMonth()+1)+'月'+d.getDate()+'日 周'+WK[d.getDay()]; })();
   const view = { today:viewToday, customers:viewCustomers, bill:viewBill, appts:viewAppts, train:viewTrain, report:viewReport }[ui.tab];
   IN_RENDER = true;
-  $('#app').innerHTML = (ui.tab === 'today' ? (corruptBar() + lostBar() + awayBar() + bakNudgeBar() + inboxBar()) : '') + saveFailBar() + cloudWarnBar() + view();
+  $('#app').innerHTML = (ui.tab === 'today' ? (corruptBar() + lostBar() + awayBar() + bakNudgeBar() + inboxErrBar() + relayBar() + inboxBar() + notiBar() + pwaHint() + wxBar() + remindBar()) : '') + saveFailBar() + cloudWarnBar() + view();
   IN_RENDER = false;
   $$('.nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === ui.tab));
   if (ui.tab === 'bill') updateBillSum();
@@ -932,6 +953,7 @@ function viewToday(){
   const overdue = db.appointments.filter(a => a.date < t && a.status === '待服务')
     .sort((a,b) => (a.date + a.time).localeCompare(b.date + b.time));
   const refWait = refWaitList();
+  const fitWait = fitWaitList();
   const tmrKey = addDays(t, 1);
   const tmrAppts = db.appointments.filter(a => a.date === tmrKey && a.status !== '已取消')
     .sort((a,b) => String(a.time||'').localeCompare(String(b.time||'')));
@@ -967,6 +989,13 @@ function viewToday(){
   const trainGap = Math.max(0, totalGap - nailRoom);
   const needStu = Math.ceil(trainGap / 3980);
   const stuPace = needStu ? Math.max(1, Math.floor(daysLeft / needStu)) : 0;
+  /* 月底最后两天还差好几个人：写「每 1 天得进一个」是废话，改成下个月从头算 */
+  const stuLate = needStu > 0 && daysLeft <= 2 && needStu > daysLeft;
+  const nmDays = new Date(nowD.getFullYear(), nowD.getMonth() + 2, 0).getDate();
+  const stuPaceNext = needStu ? Math.max(1, Math.floor(nmDays / needStu)) : 0;
+  const stuPaceTxt = stuLate
+    ? `（本月只剩 <b>${daysLeft}</b> 天，招不满；下月按 <b>${nmDays}</b> 天算，每 <b>${stuPaceNext}</b> 天得进一个）`
+    : `（剩 ${daysLeft} 天，每 <b>${stuPace}</b> 天得进一个）`;
   const pctNail = Math.max(0, Math.min(100, mRev / 50000 * 100));
   const pctTrain = Math.max(0, Math.min(100 - pctNail, mFee2 / 50000 * 100));
   const followLeads = (db.leads || []).filter(l => l.stage !== '成交' && l.stage !== '搁置' && (!l.followDate || l.followDate <= t))
@@ -977,7 +1006,7 @@ function viewToday(){
       <div class="av" style="background:#f4f0ff;color:#7a63c9">${esc(a.time.slice(0,5))}</div>
       <div class="mid" style="cursor:pointer" onclick="apptEdit('${a.id}')">
         <div class="n1">${esc(a.name)} <span style="font-size:12px;color:var(--muted);font-weight:400">${esc(a.service||'')}</span></div>
-        <div class="n2">${a.status === '已完成' ? '✓ 已完成' : '待服务'}${a.moved ? ' · 改过' + a.moved + '次' : ''}</div>
+        <div class="n2">${a.status === '已完成' ? '✓ 已完成' : '待服务'}${a.moved ? ' · 改过 ' + (Number(a.moved) || 1) + ' 次' : ''}</div>
       </div>
       ${a.status === '已完成' ? '<span class="tag ok">已完成</span>'
         : `<button class="btn mini" style="white-space:nowrap" onclick="billFromAppt('${a.id}')">开单</button><span class="tag warn" onclick="doneAppt('${a.id}')" style="cursor:pointer">点此完成</span>`}
@@ -1022,7 +1051,7 @@ function viewToday(){
       ${totalGap <= 0
         ? `这个月的 5 万已经做到了，接下来每一单都是净赚。<br>楼下 <b>¥${money(mRev)}</b> · 楼上 <b style="color:#5e4f8a">¥${money(mFee2)}</b>，剩下的日子只要别把客人做累、别把价做乱。`
         : `楼下最多还能挤出 <b>¥${money(nailRoom)}</b>（两工位封顶 2.5 万）<br>
-      剩下 <b style="color:#5e4f8a">¥${money(trainGap)}</b> 只能靠楼上 → 还要招 <b style="color:#5e4f8a;font-size:15px">${needStu}</b> 个学员${needStu ? `（剩 ${daysLeft} 天，每 <b>${stuPace}</b> 天得进一个）` : ''}`}
+      剩下 <b style="color:#5e4f8a">¥${money(trainGap)}</b> 只能靠楼上 → 还要招 <b style="color:#5e4f8a;font-size:15px">${needStu}</b> 个学员${needStu ? stuPaceTxt : ''}`}
     </div>
     ${needStu ? `<div style="margin-top:11px;padding:10px 12px;background:#faf7ff;border-radius:11px;font-size:11.5px;line-height:1.8;color:#6a5a86">
       <b>换成每天的动作：</b>${needStu} 个学员 ≈ 要攒 ${needStu * 20} 条私信 ≈ ${daysLeft <= 3 ? '下月起按 30 天算，' : ''}每天 <b>${Math.max(1, Math.ceil(needStu * 20 / (daysLeft <= 3 ? 30 : daysLeft)))}</b> 条私信。<br>
@@ -1046,6 +1075,28 @@ function viewToday(){
     ${overdue.length > 4 ? `<div class="hint">还有 ${overdue.length - 4} 单在预约页</div>` : ''}
     ${overdue.filter(a => diffDays(a.date,t) > 7).length ? `<button class="btn ghost mini" style="width:100%;margin:2px 0 6px;color:#8a7f85" onclick="clearStale()">把 7 天前的 ${overdue.filter(a => diffDays(a.date,t) > 7).length} 单一起标为没来</button>` : ''}
     <div class="hint">点「没来」会给她记一次爽约。爽约两次以上的，下次约就让她先交 50 定金——这句你直接照说，客人不会翻脸。</div>
+  </div>` : ''}
+
+  ${fitWait.length ? `
+  <div class="h2">客人自己约的 ${fitWait.length} 条，得回她一句</div>
+  <div class="card">
+    ${fitWait.slice(0,4).map(a => `
+    <div class="item" style="display:block">
+      <div style="display:flex;gap:9px;align-items:flex-start">
+        <div class="av" style="background:#fff5e2;color:#a5761c;font-size:13px">${esc((a.name||'?').slice(0,1))}</div>
+        <div style="flex:1;min-width:0">
+          <div class="n1">${esc(a.name)} <span style="font-size:11px;font-weight:400;color:var(--muted)">${esc(String(a.date).slice(5))} ${esc(a.time)} · ${esc(a.service || '没写项目')}</span></div>
+          <div class="n2">${esc(a.fitWhy || '')}${a.fitAltTime ? '，建议挪到 ' + esc(fitWhen(a)) : ''}</div>
+          <div class="n2"><span style="color:#c98a9e;text-decoration:underline" onclick="copyFitAsk('${a.id}')">给她发句话</span></div>
+        </div>
+      </div>
+      <div style="display:flex;gap:7px;margin-top:8px">
+        ${a.fitAltTime ? `<button class="btn mini" style="flex:1" onclick="fitAccept('${a.id}')">挪到 ${esc(fitWhen(a))}</button>` : `<button class="btn mini" style="flex:1" onclick="copyFitAsk('${a.id}')">问她哪天空</button>`}
+        ${a.fit === 'full' ? `<button class="btn mini ghost" style="flex:1" onclick="fitKeep('${a.id}')">就按她写的</button>` : ''}
+      </div>
+    </div>`).join('')}
+    ${fitWait.length > 4 ? `<div class="hint">还有 ${fitWait.length - 4} 条在预约页</div>` : ''}
+    <div class="hint">她在手机上点的，没法当场跟你商量时间。撞上了就按建议挪一句，别让她白跑一趟。</div>
   </div>` : ''}
 
   ${refWait.length ? `
@@ -1273,7 +1324,7 @@ function onboardSteps(){
     { k:'cust', done: db.customers.length >= 3, t:'录 3 个老客的档案', d:'有了档案才知道该催谁', go:'customers' },
     { k:'bill', done: db.orders.length >= 1, t:'开第一单试试', d:'选人、点项目、收款，十秒一单', go:'bill' },
     { k:'post', done: posted, t:'发第一条小红书', d:'照着「今天发什么」拍，不用想选题', go:'today' },
-    { k:'com',  done: !!ob.commissionOK, t:'定一个真实的提成比例', d:'默认 8%，按你和员工谈的改一下', go:'report' },
+    { k:'com',  done: !!ob.commissionOK, t:'定一个真实的提成比例', d:'默认 8%，按你和美甲师谈的改一下', go:'report' },
     { k:'qr',   done: !!ob.printed, t:'把预约二维码贴到店里', d:'贴收银台，让客人自己扫', go:'qr' }
   ];
 }
@@ -1457,16 +1508,16 @@ const SEVEN = [
    train:{c:'在泉州学美甲要多少钱', t:'把 3980 讲清楚：包含什么、不包含什么、多久能上手、学完能不能自己接单。价钱先说，问的人才会留下。', h:'店里工具台、色卡墙，真实拍', at:'21:00'}},
   {d:3,
    city:{c:'猫眼为什么三天就跑了', t:'讲原理，不讲推销。跑光多半是吸光不够或封层没做好，顺带说你怎么处理。专业感就是这么来的。', h:'拍一段吸磁的短视频，15 秒就够', at:'20:30'},
-   train:null, tnote:''},
+   train:null, tnote:'培训号今天不发。把第 2 天那条的评论和私信回完——新号前期靠回复，不靠条数。'},
   {d:4,
    city:{c:'她的手 做之前和做之后', t:'一位客人的前后对比，最有说服力。真手、真色、真光。', h:'同角度同光线拍两只手，拼成一张', at:'12:30'},
    train:{c:'学徒第一天在店里干什么', t:'不是坐着听课。擦台面、认色号、调胶、站旁边看老板娘做甲。真实画面最能建立信任。', h:'拍一天的真实片段，别摆拍', at:'21:00'}},
   {d:5,
    city:{c:'我为什么不推荐你做延长', t:'反着说。哪些手型不适合延长、哪些场合不划算。敢劝退的店，别人才信你不乱收费。', h:'延长和本甲对比图', at:'20:30'},
-   train:null, tnote:''},
+   train:null, tnote:'培训号今天不发。攒三条素材：报名聊天记录、学员练甲片段、工具台——第 6 天那条要用。'},
   {d:6,
    city:{c:'灵慈街上班的 中午来做刚好', t:'把地理位置变成理由：几点出门、做完几点回公司、午休够不够。附近的人才会有行动。', h:'从街口走到店门口的 15 秒短视频', at:'12:30'},
-   train:{c:'学完美甲一个月能挣多少', t:'说真实数字：店里员工什么底薪、提成怎么算、泉州这边新手大概什么水平。不吹，吹了到店就露馅。', h:'店里员工在做甲的画面', at:'21:00'}},
+   train:{c:'学完美甲一个月能挣多少', t:'说真实数字：店里美甲师什么底薪、提成怎么算、泉州这边新手大概什么水平。不吹，吹了到店就露馅。', h:'店里美甲师在做甲的画面', at:'21:00'}},
   {d:7,
    city:{c:'这周有3个人问我同一个问题', t:'把评论区和私信里被问最多的问题做成问答。等于替下一个犹豫的人先回答了。', h:'文字图就行，字要大', at:'20:30'},
    train:{c:'报名前必须问清楚的4件事', t:'反套路：问包不包上手、有没有真客练、学不会怎么办、能不能看往期学员现在在哪做。敢让人问的才靠谱。', h:'往期学员作品（有授权才发）', at:'21:00'}}
@@ -1489,6 +1540,7 @@ function openAccount(){
       <div style="font-size:11.5px;color:#bb8a9b;margin:12px 0 6px">简介 · 直接粘</div>
       <div style="padding:10px 12px;background:${bg};border-radius:10px;font-size:12.8px;line-height:1.85;white-space:pre-wrap;color:#4a3a42">${esc(a.bio)}</div>
       <button class="btn mini" style="margin-top:8px;padding:8px 18px" onclick="copyText(ACCT.${k}.bio)">复制简介</button>
+      <div style="font-size:11px;color:${a.bio.replace(/\n/g,'').length > 100 ? '#b3453f' : '#a08e97'};margin-top:6px">${a.bio.replace(/\n/g,'').length} 字（小红书简介上限 100 字，超了会被截掉，别再加）</div>
       <div class="hint" style="margin-top:8px;line-height:1.75">${esc(a.why)}</div>
     </div>`;
   };
@@ -1505,7 +1557,7 @@ function openAccount(){
       <div style="font-size:14px;font-weight:600;color:#2b2b2b;margin-top:3px;line-height:1.45">${esc(x.train.c)}</div>
       <div style="font-size:12.3px;color:#6b5a62;line-height:1.8;margin-top:4px">${esc(x.train.t)}</div>
       <div style="font-size:11.8px;color:#8a7a82;line-height:1.7;margin-top:3px">拍：${esc(x.train.h)}</div>
-    </div>` : `<div style="margin-top:8px;padding:8px 11px;background:#fafafa;border-radius:10px;font-size:11.5px;color:#8a8a8a;line-height:1.7">培训号：今天不发。${esc(x.tnote||'')}</div>`}
+    </div>` : `<div style="margin-top:8px;padding:8px 11px;background:#fafafa;border-radius:10px;font-size:11.5px;color:#8a8a8a;line-height:1.7">${esc(x.tnote || '培训号今天不发。')}</div>`}
   </div>`;
   $('#modal').innerHTML = `
   <div class="modal" onclick="if(event.target===this)closeModal()">
@@ -1522,7 +1574,7 @@ function openAccount(){
       ${acctCard('train')}
       <div class="card">
         <div style="font-size:12.5px;font-weight:600;color:#2b2b2b">前 7 天排期</div>
-        <div style="font-size:11.5px;color:#9b8a92;margin-top:3px">同城号天天发，培训号一周 3 条。一天只发一条，别连发。</div>
+        <div style="font-size:11.5px;color:#9b8a92;margin-top:3px">同城号天天发，培训号一周 3～4 条（隔天来一条）。一天只发一条，别连发。</div>
         ${SEVEN.map(dayCard).join('')}
       </div>
       <div class="card" style="background:#f2fbf5;border:1px solid #d9f0e0">
@@ -1964,7 +2016,10 @@ function toLead(cid){
   toast('已记进招生意向，明天出现在今日页');
 }
 function billFor(id, svc){
-  ui.bill = { cid:id, items:[], amount:'', pay:'微信', note:'' };
+  /* 手里还有别人的半单：先挂起来，别一声不响清掉 */
+  if (billHas(ui.bill) && ui.bill.cid !== id) holdPut(ui.bill);
+  const keep = (ui.bill && ui.bill.staff) || staffList()[0];
+  ui.bill = { cid:id, items:[], amount:'', pay:'微信', note:'', staff: keep, _at: 0 };
   const ci = svc ? svcIndexBy(svc) : -1;
   if (ci >= 0) ui.bill.items = [{ n: SERVICES[ci].n, p: SERVICES[ci].p }];
   closeModal(); go('bill');
@@ -2104,11 +2159,134 @@ function useCardNow(id){
 }
 
 /* ========== 开单 ========== */
+/* ===== 两个人轮流用一台手机开单：上一单没收不许被顶掉 ===== */
+const HOLD_KEY = 'yeda_bill_hold_v1', HOLD_MAX = 3, BILL_STALE_MIN = 25;
+function hmOf(ms){ const d = new Date(Number(ms) || Date.now()); const p = n => (n < 10 ? '0' : '') + n;
+  return p(d.getHours()) + ':' + p(d.getMinutes()); }
+function billItemsWord(b){ const it = (b && b.items) || [];
+  const s = it.map(i => i && i.n).filter(Boolean).join('、');
+  return s.length > 24 ? s.slice(0, 24) + '…' : (s || '还没选项目'); }
+function billMoneyNow(b){
+  const auto = ((b && b.items) || []).reduce((x, i) => x + Number((i && i.p) || 0), 0);
+  const v = (b && b.amount !== '' && b.amount !== undefined && b.amount !== null) ? Number(b.amount) : auto;
+  return Math.max(0, Number(v) || 0); }
+function billHas(b){ if (!b) return false;
+  return !!(b.cid || (b.items || []).length || (b.amount !== '' && b.amount !== undefined && b.amount !== null) || b.note); }
+function billWho(b){
+  if (!b) return '客人';
+  if (b.cid === 'new'){ const el = $('#b_name'); return ((el && el.value.trim()) || b._nm || '新客人'); }
+  const c = (db.customers || []).find(x => x.id === b.cid);
+  return (c && c.name) || '还没选客人';
+}
+function billSig(b){ return JSON.stringify([b && b.cid, ((b && b.items) || []).map(i => (i.n || '') + '|' + (i.p || 0)).join(','), b && b.amount]); }
+function holdGet(){
+  try { const a = JSON.parse(localStorage.getItem(HOLD_KEY) || '[]');
+    return Array.isArray(a) ? a.filter(x => x && billHas(x)) : []; } catch(e){ return []; } }
+function holdSave(list){ try { localStorage.setItem(HOLD_KEY, JSON.stringify((list || []).slice(0, HOLD_MAX))); } catch(e){} }
+function holdPut(b){
+  if (!billHas(b)) return false;
+  const rec = JSON.parse(JSON.stringify(b));
+  rec._at = Number(b._at) || Date.now();
+  if (rec.cid === 'new') rec._nm = billWho(b);
+  const list = holdGet().filter(x => billSig(x) !== billSig(rec));
+  list.unshift(rec); holdSave(list);
+  return true;
+}
+function holdTake(i){
+  const list = holdGet(), rec = list[i];
+  if (!rec){ toast('这单已经不在了'); return; }
+  if (billHas(ui.bill)) holdPut(ui.bill);
+  holdSave(holdGet().filter(x => billSig(x) !== billSig(rec)));
+  ui.bill = rec;
+  if (!ui.bill.staff) ui.bill.staff = staffList()[0];
+  go('bill');
+  toast('把「' + billWho(rec) + '」这单接回来了，接着收就行');
+}
+function holdDrop(i){
+  const list = holdGet(), rec = list[i];
+  if (!rec) return;
+  list.splice(i, 1); holdSave(list); render();
+  toast('丢开了：' + billWho(rec) + ' 那一单');
+}
+function holdClear(){ holdSave([]); render(); toast('挂着的单都丢开了'); }
+function holdBar(){
+  const list = holdGet();
+  if (!list.length) return '';
+  return '<div class="card" style="margin-bottom:12px;border-color:#f0dcc4;background:#fffaf1">'
+    + '<div style="font-size:13px;font-weight:700;color:#8a6118">还有 ' + list.length + ' 单挂着没收</div>'
+    + '<div style="font-size:11.5px;color:#8a7a5e;line-height:1.8;margin-top:4px">刚才换人、换客的时候先放这儿的，不会丢，也不占现在这一单。</div>'
+    + list.map((b, i) => '<div style="margin-top:9px;padding:9px 11px;background:#fff;border:1px solid #f2e5cf;border-radius:10px">'
+        + '<div style="font-size:12.5px;font-weight:600">' + esc(billWho(b)) + ' · ' + esc(billItemsWord(b)) + ' · ¥' + money(billMoneyNow(b)) + '</div>'
+        + '<div style="font-size:11px;color:#9c8a6c;margin-top:3px">' + esc(b.staff || '没标谁做的') + ' · ' + hmOf(b._at) + ' 挂上的</div>'
+        + '<div style="display:flex;gap:8px;margin-top:7px">'
+          + '<button class="btn mini" style="background:#c99a4e" onclick="holdTake(' + i + ')">接着收这单</button>'
+          + '<button class="btn mini ghost" onclick="holdDrop(' + i + ')">这单不做了</button>'
+        + '</div></div>').join('')
+    + '</div>';
+}
+function billTopBar(){
+  const b = ui.bill;
+  if (!billHas(b)) return '';
+  const n = (b.items || []).length;
+  return '<div style="margin-bottom:12px;padding:11px 13px;background:#fdf3f6;border:1px solid #f2dae2;border-radius:12px">'
+    + '<div style="font-size:13px;color:#8a6f7a">这一单记给</div>'
+    + '<div style="font-size:17px;font-weight:700;color:#b5566f;margin-top:2px">' + esc(billWho(b)) + '</div>'
+    + '<div style="font-size:11.5px;color:#8a6f7a;margin-top:4px">' + (n ? n + ' 项 · ' : '') + '¥' + money(billMoneyNow(b))
+    + ' · ' + esc(b.staff || staffList()[0] || '') + ' 做的</div>'
+    + '<div style="font-size:11px;color:#a08d95;margin-top:3px">给谁收钱、谁做的，先看一眼这里对不对。</div>'
+    + '</div>';
+}
+function billStaleBar(){
+  const b = ui.bill;
+  if (!billHas(b) || !b._at) return '';
+  const min = Math.round((Date.now() - Number(b._at)) / 60000);
+  if (min < BILL_STALE_MIN) return '';
+  return '<div style="margin-bottom:12px;padding:10px 13px;background:#fff8e8;border:1px solid #f5e3bd;border-radius:12px;font-size:11.5px;line-height:1.8;color:#8a6118">'
+    + '这一单从 <b>' + hmOf(b._at) + '</b> 挂到现在（' + min + ' 分钟）还没收 —— 是不是换人了，或者其实是另一位客人？<br>'
+    + '记错了就换下客户；不想做了点下面。'
+    + '<div style="margin-top:7px"><button class="btn mini ghost" style="color:#8a6118;border-color:#f0dcb4" onclick="billReset()">这一单不做了，重新开</button></div>'
+    + '</div>';
+}
+function billReset(){
+  const keep = ui.bill.staff || staffList()[0];
+  ui.bill = { cid:'', items:[], amount:'', pay:'微信', note:'', staff: keep, _at: 0 };
+  render(); toast('清空了，重新开一单');
+}
 function setBillCust(v){
+  const b = ui.bill;
+  if (b.cid && v !== b.cid && (b.items || []).length){ billSwitchAsk(v); return; }
+  applyBillCust(v);
+}
+function applyBillCust(v){
   ui.bill.cid = v;
+  if (v !== 'new') delete ui.bill._nm;
+  if (billHas(ui.bill) && !ui.bill._at) ui.bill._at = Date.now();
   const box = $('#billNew');
   if (box) box.innerHTML = (v === 'new') ? newCustInputs() : '';
+  render();
 }
+function billSwitchAsk(v){
+  const b = ui.bill;
+  $('#modal').innerHTML = `
+  <div class="modal" onclick="if(event.target===this)closeModal()">
+    <div class="sheet">
+      <div class="hd"><div style="font-size:17px;font-weight:600">这一单已经选了项目</div><div class="x" onclick="closeModal()">✕</div></div>
+      <div class="hint" style="margin-bottom:4px">现在这单是「${esc(billWho(b))}」的 ${(b.items||[]).length} 项，合计 ¥${money(billMoneyNow(b))}。</div>
+      <button class="btn" style="margin-top:12px" onclick="billSwitchKeep('${esc(v)}')">这些项目就是新客人的（换人）</button>
+      <button class="btn ghost" style="margin-top:8px" onclick="billSwitchHold('${esc(v)}')">上一单先挂起来，这单重选</button>
+      <button class="btn ghost" style="margin-top:8px" onclick="closeModal()">先不换</button>
+    </div>
+  </div>`;
+}
+function billSwitchKeep(v){ closeModal(); applyBillCust(v); toast('项目留着，这单记给「' + billWho(ui.bill) + '」'); }
+function billSwitchHold(v){
+  holdPut(ui.bill);
+  const keep = ui.bill.staff || staffList()[0];
+  ui.bill = { cid:'', items:[], amount:'', pay:'微信', note:'', staff: keep, _at: 0 };
+  closeModal(); applyBillCust(v);
+  toast('上一单挂起来了，收完这单再接');
+}
+function billTouch(){ if (billHas(ui.bill) && !ui.bill._at) ui.bill._at = Date.now(); }
 function newCustInputs(){
   return `
   <div class="row" style="margin-top:10px">
@@ -2117,6 +2295,7 @@ function newCustInputs(){
   </div>`;
 }
 function toggleItem(i){
+  billTouch();
   const idx = ui.bill.items.findIndex(x => x.n === SERVICES[i].n);
   if (idx >= 0) ui.bill.items.splice(idx,1);
   else ui.bill.items.push({ n: SERVICES[i].n, p: SERVICES[i].p });
@@ -2133,6 +2312,7 @@ function chipsHTML(){
   return preset + custom + `<span class="chip" style="border-style:dashed;color:var(--deep)" onclick="addCustomItem()">＋ 自定义</span>`;
 }
 function addCustomItem(){
+  billTouch();
   const n = prompt('项目名称（比如：贴钻、脚甲护理、卡通手绘）');
   if (!n) return;
   const p = prompt('价格（元）', '0');
@@ -2222,6 +2402,7 @@ function viewBill(){
     </div>` : '';
   return `
   <div class="h2">开单收款</div>
+  ${holdBar()}${billTopBar()}${billStaleBar()}
   <div class="card">
     <label class="lb">客户</label>
     <select class="inp" onchange="setBillCust(this.value)">${opts}</select>
@@ -2394,7 +2575,7 @@ function submitBill(){
   saveDB();
   /* 谁做的这一单留在原地：两个人轮流开单，不该每单都被记成老板娘 */
   const keepStaff = b.staff || staffList()[0] || '老板娘';
-  ui.bill = { cid:'', items:[], amount:'', pay:'微信', note:'', staff: keepStaff };
+  ui.bill = { cid:'', items:[], amount:'', pay:'微信', note:'', staff: keepStaff, _at: 0 };
   toast(useCard
     ? ('用卡扣了 1 次，' + (useCard.name||'次卡') + ' 还剩 ' + cardLeftAfter + ' 次' + (amount > 0 ? '；另外收了 ¥' + money(amount) : '，这单不用再收钱'))
     : ('已收款 ¥' + money(amount)));
@@ -2985,11 +3166,16 @@ function saveStudent(){
   const paid = Number(g('st_paid')) || 0;
   const start = g('st_start') || TODAY();
   if (!g('st_name')) { toast('至少填姓名'); return; }
+  /* 首付不是学费：钱没交清就是定金，锁个位，人还没进门就不该算「在读」、也不该开始跑天数。
+     收款日记今天，不能记到开课那天——开课日在未来时，这笔钱会跑到下个月的账上。 */
+  const _fee = Number(g('st_fee')) || 3980;
+  const _onlyDep = paid < _fee;
   db.students.push({ id: uid(), name: g('st_name'), phone: g('st_phone'), course,
-    start, fee: Number(g('st_fee')) || 3980, paid,
-    payments: paid > 0 ? [{ date: start, amount: paid }] : [],
-    status:'在读', source: g('st_src'), note:'' });
-  saveDB(); closeModal(); render(); toast('学员已建档');
+    start: _onlyDep ? '' : start, fee: _fee, paid,
+    payments: paid > 0 ? [{ date: TODAY(), amount: paid, type: _onlyDep ? '定金' : '学费' }] : [],
+    status: _onlyDep ? '待开课' : '在读', holdDate: _onlyDep ? TODAY() : '', source: g('st_src'), note:'' });
+  saveDB(); closeModal(); render();
+  toast('学员已建档' + (_onlyDep ? (paid > 0 ? '，' + money(paid) + ' 先记定金；她进门那天点「开课了」' : '；她进门那天点「开课了」') : ''));
 }
 function openStart(id){
   const s = db.students.find(x => x.id === id);
@@ -3605,7 +3791,7 @@ function min2hhmm(m){
   m = Math.max(0, Math.round(m));
   return String(Math.floor(m / 60) % 24).padStart(2,'0') + ':' + String(m % 60).padStart(2,'0');
 }
-/* 店里的人：老板娘 + 员工，一人一个工位 */
+/* 店里的人：老板娘 + 美甲师，一人一个工位 */
 function staffList(){
   const s = String((db.settings && db.settings.staff) || '老板娘');
   const a = s.split(/[,，、\/\s]+/).filter(Boolean);
@@ -3962,7 +4148,7 @@ function viewAppts(){
     <div class="item">
       <div class="av" style="background:#f4f0ff;color:#7a63c9">${esc(a.time.slice(0,5))}</div>
       <div class="mid" style="cursor:pointer" onclick="apptEdit('${a.id}')">
-        <div class="n1">${esc(a.name)}${a.moved ? ` <span class="tag warn" style="font-size:10px;padding:1px 5px">改过${a.moved > 1 ? ' ' + a.moved : ''}</span>` : ''}</div>
+        <div class="n1">${esc(a.name)}${a.moved ? ` <span class="tag warn" style="font-size:10px;padding:1px 5px">改过${(Number(a.moved) || 1) > 1 ? ' ' + Number(a.moved) : ''}</span>` : ''}</div>
         <div class="n2">${esc(a.service||'未填项目')} · ${apptHands(a) === 2 ? '两人一起' : esc(staffOf(a))} 做到 ${min2hhmm(hhmm2min(a.time) + apptDur(a))}${a.note ? ' · ' + esc(a.note) : ''}${(a.status === '待服务' && a.date >= _t) ? ' ' + confChip(a) : ''}</div>
       </div>
       ${a.status === '待服务' ? `<button class="btn mini" style="white-space:nowrap;margin-right:6px" onclick="billFromAppt('${a.id}')">开单</button>` : ''}
@@ -4836,7 +5022,7 @@ function viewReport(){
     <div class="kv"><span class="k">5万目标还差</span><b>¥${money(Math.max(0,50000-rev))}</b></div>
     <div class="kv"><span class="k">储值余额合计（你的负债）</span><b>¥${money(balTotal)}</b></div>
     <div class="kv"><span class="k">本月新充卡（${mRecPeople}人，预收款）</span><b style="color:var(--green)">¥${money(mRecSum)}</b></div>
-    <div class="kv"><span class="k">本月员工提成（按流水 ${Math.round((Number(db.settings.commission)||0)*100)}%）</span><b>¥${money(rev*(Number(db.settings.commission)||0))}</b></div>
+    <div class="kv"><span class="k">本月美甲师提成（按流水 ${Math.round((Number(db.settings.commission)||0)*100)}%）</span><b>¥${money(rev*(Number(db.settings.commission)||0))}</b></div>
     <div class="kv"><span class="k">该催的客人</span><b>${due} 人</b></div>
   </div>
 
@@ -4937,7 +5123,7 @@ function viewReport(){
     </div>
     <button class="btn ghost" style="margin-top:8px" onclick="cloudNow()">现在同步一次</button>
     <button class="btn ghost" style="margin-top:8px" onclick="cloudPullAsk()">从云端拉下来看看</button>
-    ${CLOUD.token ? '<button class="btn ghost" style="margin-top:8px" onclick="cfgLinkCopy()">把这台的配置发给另一台手机</button><div class="hint" style="margin-top:6px">点它复制一段链接，发到另一台手机（只发自己的号，别发群里）。她打开链接、点一下确定，主人/仓库/令牌就自己填好了，不用手打。</div>' : ''}
+    ${CLOUD.token ? '<button class="btn ghost" style="margin-top:8px" onclick="bossLinkCopy()">我的码（老板娘自己换手机 / 装 iPad 用）</button>' + '<button class="btn ghost" style="margin-top:8px" onclick="cfgLinkCopy()">把这台的配置发给另一台手机</button>' + staffInstallBtns() + '<div class="hint" style="margin-top:6px">上面一排是「一条链接装一台手机」：发给她，她点开就接上账本、认好自己是谁，之后点桌面图标直接进，不用输口令。只发本人的号，别发群里。</div>' : ''}
     ${CLOUD.token ? '<button class="btn ghost" style="margin-top:8px;color:#a8354a" onclick="cloudForget()">这台手机断开云端</button>' : ''}
   </div>
 
@@ -4956,7 +5142,7 @@ function viewReport(){
     <input class="inp" id="c_itoken" type="password" value="${esc(CLOUD.inboxToken || '')}" placeholder="留空 = 用上面那个">
     <button class="btn ghost" style="margin-top:10px" onclick="cloudSave()">保存设置</button>
     <button class="btn ghost" style="margin-top:8px" onclick="inboxNow()">现在收一次</button>
-    <div class="hint">${inhReady() ? (INBOX_STATE.at ? '上次收：' + new Date(INBOX_STATE.at).toLocaleString('zh-CN') + ' · ' + (INBOX_STATE.msg || '') : '还没收过，开 App 会自动收') : '填好收单仓库和令牌，客人约的就能自己进账本。'}</div>
+    <div class="hint">${inhReady() ? (INBOX_ERR ? '上次没收成（' + new Date(INBOX_ERR_AT).toLocaleString('zh-CN') + '）：' + INBOX_ERR : (INBOX_STATE.at ? '上次收：' + new Date(INBOX_STATE.at).toLocaleString('zh-CN') + ' · ' + (INBOX_STATE.msg || '') : '还没收过，开 App 会自动收')) + (RELAY_OK === false ? '<br>客人那边递单的通道这会儿不通：' + esc(RELAY_WHY) : (RELAY_OK ? '<br>客人那边递单的通道正常' : '')) : '填好收单仓库和令牌，客人约的就能自己进账本。'}</div>
   </div>
 
   <div class="h2">设置</div>
@@ -4965,7 +5151,7 @@ function viewReport(){
     <input class="inp" type="number" id="s_fixed" value="${fixed}" onchange="db.settings.fixedCost=Number(this.value)||0;saveDB();render()">
     <label class="lb">毛利率（美甲一般 0.85 - 0.9）</label>
     <input class="inp" type="number" step="0.01" id="s_rate" value="${rate}" onchange="db.settings.grossRate=Number(this.value)||0.88;saveDB();render()">
-    <label class="lb">员工提成比例（按流水算，0.08 = 8%）</label>
+    <label class="lb">美甲师提成比例（按流水算，0.08 = 8%）</label>
     <input class="inp" type="number" step="0.01" value="${Number(db.settings.commission)||0}" onchange="db.settings.commission=Number(this.value)||0;db.settings.onboard=Object.assign({},db.settings.onboard||{},{commissionOK:true});saveDB();render()">
     <label class="lb">每天最多接几单（两个工位一般 10，一周排班条按这个算满没满）</label>
     <input class="inp" type="number" value="${dayCapNum()}" onchange="db.settings.dayCap=Math.max(1,Math.min(30,Number(this.value)||10));saveDB();render()">
@@ -4973,11 +5159,15 @@ function viewReport(){
     <input class="inp" type="number" value="${classCap()}" onchange="db.settings.classCap=Math.max(1,Math.min(20,Number(this.value)||5));saveDB();render()">
     <label class="lb">进门口令（自己记牢，忘了就用默认的 8888）</label>
     <input class="inp" type="text" value="${esc(db.settings.pass || '8888')}" onchange="db.settings.pass=String(this.value||'8888').trim()||'8888';saveDB();toast('口令改成 '+db.settings.pass)">
+    <div class="hint" style="margin-top:8px">这台手机：${keepLeft() ? ('记住了，还有 ' + keepLeft() + ' 天点图标直接进') : '没记住，每次打开都要输口令'}${keepLeft() ? '。<span style="color:#b5566f;cursor:pointer" onclick="gateForget()">忘掉这台手机</span>' : ''}</div>
     <label class="lb">下期哪天开课（排队的人要听这个日子）</label>
     <input class="inp" type="date" id="s_nextterm" value="${nextTerm()}" style="font-size:16px"
       onchange="setNextTermDate(this.value)">
-    <label class="lb">员工名单（逗号隔开，开单时选谁来算提成）</label>
-    <input class="inp" value="${esc(db.settings.staff || '老板娘,员工')}" onchange="db.settings.staff=this.value;saveDB();render()">
+    <label class="lb">美甲师名单（逗号隔开，开单时选谁来算提成）</label>
+    <input class="inp" value="${esc(db.settings.staff || '老板娘,伟大的美甲师1号,伟大的美甲师2号')}" onchange="db.settings.staff=this.value;saveDB();render()">
+    <label class="lb">美甲师版口令（美甲师在她们自己手机上进这个，没改过就是 6666）</label>
+    <input class="inp" type="text" value="${esc(db.settings.staffPass || '6666')}" onchange="db.settings.staffPass=String(this.value||'6666').trim()||'6666';saveDB();toast('美甲师口令改成 '+db.settings.staffPass)">
+    <div class="hint">改了以后要等一分钟（下次对账才生效）；已经在里面的美甲师不会被踢出来，下次重开手机才要新口令。</div>
     <div class="row">
       <div><label class="lb">复购周期（天）</label>
         <input class="inp" type="number" value="${db.settings.cycleDays}" onchange="db.settings.cycleDays=Number(this.value)||35;saveDB();render()"></div>
@@ -5043,11 +5233,11 @@ function viewReport(){
       </div>`;
     })()}
     ${(() => {
-      const g = backupGap();
-      if (g < 0) return '';
-      if (backupUnsent()) return `<div style="margin-top:8px;padding:10px 12px;background:#fff8e8;border:1px solid #f5e3bd;border-radius:11px;font-size:11.5px;line-height:1.8;color:#8a6118"><b>${g === 999 ? '导出的文件还没发出去。' : '上次导出 ' + g + ' 天前，没确认发出去。'}</b>文件只在这台手机的下载里，跟账本一起丢。发到自己的聊天收藏，回来点一下：<span style="color:#a5761c;text-decoration:underline;cursor:pointer" onclick="backupSentAsk()">怎么发</span> · <span style="color:#a5761c;text-decoration:underline;cursor:pointer" onclick="markBackupSent()">我已经发出去了</span></div>`;
-      if (g >= 14) return `<div style="margin-top:8px;padding:10px 12px;background:#fdeef1;border:1px solid #f5d3dc;border-radius:11px;font-size:11.5px;line-height:1.8;color:#9d3d55"><b>${g === 999 ? '还没备份过。' : '上次备份是 ' + g + ' 天前。'}</b>手机清缓存、换手机、浏览器抽风，数据就没了，恢复不了。现在点上面「导出备份」，30 秒的事，导完发到聊天收藏里存着。</div>`;
-      return `<div class="hint">上次备份：${g === 0 ? '今天' : g + ' 天前'}，已发出。建议每周导一次。</div>`;
+      const g = backupGap(), ug = backupUnsentGap();
+      if (g < 0 && ug < 0) return '<div class="hint">真正的备份：还没有。手机里自动存的那份跟着手机丢，不算。</div>';
+      if (ug >= 0) return `<div style="margin-top:8px;padding:10px 12px;background:#fff8e8;border:1px solid #f5e3bd;border-radius:11px;font-size:11.5px;line-height:1.8;color:#8a6118"><b>${ug === 999 ? '存的那份备份还没发出去。' : '上次存备份 ' + ug + ' 天前，没确认发出去。'}</b>文件只在这台手机的下载里，跟账本一起丢。发到自己的聊天收藏，回来点一下：<span style="color:#a5761c;text-decoration:underline;cursor:pointer" onclick="backupSentAsk()">怎么发</span> · <span style="color:#a5761c;text-decoration:underline;cursor:pointer" onclick="markBackupSent()">我已经发出去了</span></div>`;
+      if (g === 999 || g >= 14) return `<div style="margin-top:8px;padding:10px 12px;background:#fdeef1;border:1px solid #f5d3dc;border-radius:11px;font-size:11.5px;line-height:1.8;color:#9d3d55"><b>${g === 999 ? '还没真正备份过。' : '上次真正存住是 ' + g + ' 天前。'}</b>手机清缓存、换手机、浏览器抽风，数据就没了，恢复不了。现在点上面「导出备份」，30 秒的事，导完发到聊天收藏里存着。</div>`;
+      return `<div class="hint">上次真正存住备份：${g === 0 ? '今天' : g + ' 天前'}。建议每周导一次。</div>`;
     })()}
   </div>
   `;
@@ -5160,6 +5350,15 @@ function mergeDB(inObj){
   /* 这台或那台已经删掉的单/客户，不许被另一台的旧数据顶回来 */
   const deadOrd = {}; db.trash.forEach(t => { if (t && t.o && t.o.id) deadOrd[t.o.id] = 1; });
   const deadCust = {}; db.custHist.forEach(h => { if (h && h.k === 'del' && !h.undone) deadCust[h.cid] = 1; });
+  /* 另一台删掉的单，本机也得跟着删：只做「不合回来」不够 ——
+     本机自己还留着这条旧单，下一次推送又把它整条推回云端，等 7 天撤销记录一过期，它就当着所有人的面复活了。
+     删掉的那一单本来就在「刚删掉的单」里，反悔了照样能救回来。 */
+  let ordDrop = 0;
+  if (Object.keys(deadOrd).length) {
+    const before = db.orders.length;
+    db.orders = db.orders.filter(x => !(x && x.id && deadOrd[x.id]));
+    ordDrop = before - db.orders.length;
+  }
   let ordSkip = 0, cusSkip = 0;
   /* 客户：先按 id 认人，再按手机号认人（同一人在两台各建过一次） */
   const byId = {}; db.customers.forEach(c => { byId[c.id] = c; });
@@ -5252,7 +5451,7 @@ function mergeDB(inObj){
   });
   recomputeCust();
   db.settings.lastSyncAt = TODAY();
-  return { ord: ordAdded, cus: cusAdded, ap: apAdded, tr: trAdded, ordSkip, cusSkip };
+  return { ord: ordAdded, cus: cusAdded, ap: apAdded, tr: trAdded, ordSkip, cusSkip, ordDrop };
 }
 /* 合并后按订单和充值把客户的次数、金额、余额重算一遍，避免两边数不一致 */
 /* 账本自检：跑久了会不会「客户那边写着 8 次，单子只有 7 张」这种对不上。
@@ -5435,6 +5634,7 @@ function applyObj(obj, mode){
   let extra = '';
   if (r.ordSkip) extra += '；' + r.ordSkip + ' 单你删过，没合回来（报表里能救）';
   if (r.cusSkip) extra += '；' + r.cusSkip + ' 位客户你删过，没合回来';
+  if (r.ordDrop) extra += '；' + r.ordDrop + ' 单是另一台删掉的，这里也跟着删了（7 天内还能救）';
   toast('合并好了：多出 ' + r.ord + ' 单、' + r.cus + ' 个客户' + extra);
 }
 function download(name, content, type){
@@ -5477,7 +5677,10 @@ function autoBakRun(){
   if (ok) {
     toast('今天的第一份备份已存到「下载」：野田美甲-自动备份-' + TODAY());
     setTimeout(()=>{ render(); }, 1400);
-    setTimeout(()=>{
+    /* 刚扫码装好的头一天：备份照存，但别弹「发出去了吗」挡着她 —— 她还没开张，先让她用 */
+    let fresh = false;
+    try { const k = keepInfo(); fresh = !!(k && k.inst && Number(k.at) && Date.now() - Number(k.at) < 86400000); } catch(e){}
+    if (!fresh) setTimeout(()=>{
       if (typeof backupSentAsk === 'function') backupSentAsk();
     }, 2600);
   }
@@ -5525,10 +5728,19 @@ function markBackupSent(){
   db.settings.backupSentAt = db.settings.lastBackupAt || TODAY(); saveDB();
   closeModal(); toast('记下了，备份已经离开这台手机'); render();
 }
+/* 备份要「真的离开这台手机」才算数：锚点是发出去那天。
+   手机上自动存到「下载」的那份跟着手机丢，不能当成存好了。 */
 function backupGap(){
-  const lb = db.settings.lastBackupAt || '';
+  const bs = db.settings.backupSentAt || '';
   const n = db.orders.length + db.customers.length;
   if (n < 1) return -1;
+  if (!bs) return 999;
+  return diffDays(bs, TODAY());
+}
+/* 存下来了但还没发出去：从存的那天算，第二天开始提醒 */
+function backupUnsentGap(){
+  if (!backupUnsent()) return -1;
+  const lb = db.settings.lastBackupAt || '';
   if (!lb) return 999;
   return diffDays(lb, TODAY());
 }
@@ -5619,12 +5831,41 @@ function cloudSaveCfg(o){ CLOUD = Object.assign(CLOUD, o || {}); try { localStor
 function b64url(str){ return btoa(unescape(encodeURIComponent(str))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,''); }
 function unb64url(s){ s = String(s||'').replace(/-/g,'+').replace(/_/g,'/');
   while (s.length % 4) s += '='; return decodeURIComponent(escape(atob(s))); }
-function cfgLink(){
+function cfgLink(who, boss){
   if (!CLOUD.owner || !CLOUD.repo || !CLOUD.token) return '';
   const o = { owner:CLOUD.owner, repo:CLOUD.repo, branch:CLOUD.branch || 'main', path:CLOUD.path || 'data/shop.json', token:CLOUD.token,
     inboxOwner:CLOUD.inboxOwner || '', inboxRepo:CLOUD.inboxRepo || '', inboxBranch:CLOUD.inboxBranch || 'main',
-    inboxDir:CLOUD.inboxDir || '', inboxToken:CLOUD.inboxToken || '' };
+    inboxDir:CLOUD.inboxDir || '', inboxToken:CLOUD.inboxToken || '', who:who || '', install:who ? 1 : 0,
+    boss:boss ? 1 : 0 };
   return location.origin + location.pathname + '#cfg=' + b64url(JSON.stringify(o));
+}
+/* 一条链接装一台手机：名单里除老板娘以外的人，各生成一条带身份的链接 */
+function staffInstallWho(){
+  try { return staffList().filter(function(n){ return n && n !== '老板娘'; }).slice(0, 4); } catch(e){ return []; }
+}
+function cfgLinkCopyWho(who){
+  const u = cfgLink(who);
+  if (!u) { toast('这台还没配好，先在上面保存一次'); return; }
+  copyText(u);
+  toast('「' + who + '」的安装链接复制好了 —— 微信单独发给她，点开就装好');
+}
+function staffInstallBtns(){
+  if (!CLOUD.token) return '';
+  const list = staffInstallWho();
+  if (!list.length) return '';
+  return '<div style="margin-top:10px;font-size:11.5px;color:#8a6a45">一条链接装一台手机：</div>'
+    + '<div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:6px">'
+    + list.map(function(n){
+        var safe = String(n).replace(/[\\'\"]/g, '');
+        return '<button class="btn ghost mini" onclick="cfgLinkCopyWho(\'' + safe + '\')">发给 ' + esc(n) + '</button>';
+      }).join('')
+    + '</div>';
+}
+function bossLinkCopy(){
+  const u = cfgLink('老板娘', 1);
+  if (!u) { toast('这台还没配好，先在上面保存一次'); return; }
+  copyText(u);
+  toast('你的码复制好了：在自己手机上打开一次，30 天内点图标直接进，不用输口令');
 }
 function cfgLinkCopy(){
   const u = cfgLink();
@@ -5639,12 +5880,31 @@ function cfgFromHash(){
     if (!m) return false;
     const o = JSON.parse(unb64url(m[1]));
     if (!o || !o.owner || !o.repo || !o.token) return false;
-    if (!confirm('这台手机要从链接里导入云端配置？\n只有你自己要用的手机才点确定。')) {
+    const asWho = String(o.who || '');
+    if (!asWho && !confirm('这台手机要从链接里导入云端配置？\n只有你自己要用的手机才点确定。')) {
       history.replaceState(null, '', location.pathname + location.search);
       return false;
     }
+    const _w = o.who, _inst = o.install, _boss = Number(o.boss) || 0;
+    delete o.who; delete o.install; delete o.boss;
     CLOUD = Object.assign(CLOUD, o);
     localStorage.setItem(CLOUD_KEY, JSON.stringify(CLOUD));
+    /* 带身份的安装链接：直接认人，并给这张手机一张 30 天的安装票（口令改了也不作废，
+       因为这本来就是老板娘亲手发的链接）。之后点桌面图标就能进。 */
+    if (_w) {
+      try {
+        localStorage.setItem('yeda_staff_who_v1', _w);
+        localStorage.setItem('yeda_staff_keep_v1', JSON.stringify({ exp: Date.now() + 30 * 86400000, ph: '', who: _w, install: 1, at: Date.now() }));
+      } catch(e){}
+    }
+    /* 老板娘自己那张码：扫进来就是她的手机，30 天内不再问口令（口令换了也照进，
+       因为这本来就是她亲手做的码；点「忘掉这台手机」可以随时作废）。 */
+    if (_boss) {
+      try {
+        localStorage.setItem('yeda_unlock_keep_v1', JSON.stringify({ exp: Date.now() + 30 * 86400000, ph: '', inst: 1, at: Date.now() }));
+        sessionStorage.setItem('yeda_unlock_v1', '1');
+      } catch(e){}
+    }
     history.replaceState(null, '', location.pathname + location.search);
     return true;
   } catch(e) { return false; }
@@ -5689,17 +5949,46 @@ let LAST_MERGE = null;
 /* 口令只做「挡人」用，不加密数据。忘了默认 8888。 */
 function passKey(s){ let h = 0; s = String(s || ''); for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0; return 'p' + h; }
 function passNow(){ return (db && db.settings && db.settings.pass) || '8888'; }
-function gateOK(){ try { return sessionStorage.getItem(UNLOCK_KEY) === '1'; } catch(e){ return true; } }
+const KEEP_KEY = 'yeda_unlock_keep_v1';
+function keepInfo(){ try { return JSON.parse(localStorage.getItem(KEEP_KEY) || 'null'); } catch(e){ return null; } }
+function keepLeft(){ const k = keepInfo(); if (!k || !k.exp) return 0; const d = Number(k.exp) - Date.now(); return d > 0 ? Math.ceil(d / 86400000) : 0; }
+function gateOK(){
+  try { if (sessionStorage.getItem(UNLOCK_KEY) === '1') return true; } catch(e){ return true; }
+  /* 手机清过一次也就没了；口令改过，记住的那张票立刻作废 */
+  const k = keepInfo();
+  if (k && Number(k.exp) > Date.now()) {
+    /* 扫「我的码」进来的：这张票本身就是凭证，不再问口令 */
+    if (k.inst) return true;
+    if (k.ph === passKey(passNow())) return true;
+  }
+  return false;
+}
+function gateKeep(on){
+  try { sessionStorage.setItem(UNLOCK_KEY, '1'); } catch(e){}
+  try {
+    if (on) localStorage.setItem(KEEP_KEY, JSON.stringify({ exp: Date.now() + 30 * 86400000, ph: passKey(passNow()) }));
+    else localStorage.removeItem(KEEP_KEY);
+  } catch(e){}
+}
+function gateForget(){
+  try { localStorage.removeItem(KEEP_KEY); sessionStorage.removeItem(UNLOCK_KEY); } catch(e){}
+  toast('这台手机忘掉了，下次要重输口令');
+  setTimeout(function(){ try { location.reload(); } catch(e){} }, 700);
+}
 let BODY0 = '';
 function showLock(){
   if (!BODY0) BODY0 = document.body.innerHTML;
   document.body.innerHTML = `
-  <div style="min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;background:#fdf7f9">
+  <div style="min-height:100vh;min-height:100dvh;display:flex;align-items:center;justify-content:center;padding:24px;background:#fdf7f9">
     <div style="width:100%;max-width:340px;background:#fff;border:1px solid #f2e6ea;border-radius:18px;padding:22px 20px;box-shadow:0 10px 30px rgba(190,140,160,.12)">
       <div style="font-size:17px;font-weight:700;color:#3a2a31">野田美甲 · 门店管理</div>
       <div style="font-size:12px;color:#9b8791;margin-top:5px;line-height:1.7">这是店里的账本，先输口令</div>
       <input id="lockPwd" type="password" inputmode="numeric" autocomplete="off" placeholder="口令"
         style="width:100%;margin-top:14px;padding:12px 14px;font-size:17px;border:1px solid #f0dfe5;border-radius:12px;outline:none;background:#fdf9fb">
+      <div style="display:flex;align-items:flex-start;gap:8px;margin-top:13px;font-size:12.5px;color:#7d6b73;line-height:1.6">
+        <input id="lockKeep" type="checkbox" checked style="width:16px;height:16px;margin-top:2px;accent-color:#c2687f">
+        <label for="lockKeep">这台手机记住我，30 天内点桌面图标直接进，不用再输口令（手机不外借就勾着）</label>
+      </div>
       <div id="lockErr" style="font-size:12px;color:#dd5470;margin-top:7px;height:16px"></div>
       <button onclick="tryUnlock()" style="width:100%;margin-top:6px;padding:13px;font-size:15px;font-weight:600;color:#fff;background:#c2687f;border:0;border-radius:12px">进去</button>
       <div style="font-size:11px;color:#b3a1aa;margin-top:12px;line-height:1.7">第一次用默认口令 8888，进去后在「报表 → 设置」里改掉。</div>
@@ -5712,7 +6001,8 @@ function tryUnlock(){
   const el = document.getElementById('lockPwd'), box = document.getElementById('lockErr');
   const v = (el && el.value) || '';
   if (passKey(v) === passKey(passNow())) {
-    try { sessionStorage.setItem(UNLOCK_KEY, '1'); } catch(e){}
+    const _keep = document.getElementById('lockKeep');
+    gateKeep(!_keep || _keep.checked);
     document.body.innerHTML = BODY0 || '';
     startApp();
   } else if (box) { box.textContent = '口令不对，再试一次'; if (el) { el.value = ''; el.focus(); } }
@@ -5724,7 +6014,12 @@ function b64dec(b64){ return decodeURIComponent(escape(atob(String(b64 || '').re
 function ghUrl(){ return 'https://api.github.com/repos/' + encodeURIComponent(CLOUD.owner) + '/' + encodeURIComponent(CLOUD.repo) + '/contents/' + String(CLOUD.path || 'data/shop.json').split('/').map(encodeURIComponent).join('/'); }
 function ghHead(){ return { 'Authorization':'Bearer ' + CLOUD.token, 'Accept':'application/vnd.github+json', 'Content-Type':'application/json' }; }
 function cloudPull(){
-  return fetch(ghUrl() + '?ref=' + encodeURIComponent(CLOUD.branch || 'main') + '&t=' + Date.now(), { headers: ghHead(), cache:'no-store' })
+  /* 先问「这条分支现在指哪个提交」，再按提交号读文件。
+     原因：直接读 contents?ref=分支 会吃到 GitHub 的边缘缓存 —— 两台手机几乎同时写的时候，
+     后写的那台读到的是几秒前的旧账，合并时看不见对方刚写进去的单，一推就把人家那单盖掉。
+     按提交号读，内容必然属于那个提交，缓存骗不了人。 */
+  const __repoUrl = 'https://api.github.com/repos/' + encodeURIComponent(CLOUD.owner) + '/' + encodeURIComponent(CLOUD.repo);
+  const __readAt = (ref) => fetch(ghUrl() + '?ref=' + ref, { headers: ghHead(), cache:'no-store' })
     .then(r => {
       if (r.status === 404) {
         /* 404 有两种：仓库在、只是还没这份账本（正常，头一次同步）；
@@ -5744,6 +6039,10 @@ function cloudPull(){
         return { obj, sha:j.sha, at, dev };
       });
     });
+  const __br = encodeURIComponent(CLOUD.branch || 'main');
+  return fetch(__repoUrl + '/git/ref/heads/' + __br, { headers: ghHead(), cache:'no-store' })
+    .then(rr => (rr.ok ? rr.json() : null))
+    .then(j => __readAt((j && j.object && j.object.sha) || __br));
 }
 /* 把 GitHub 的洋文错码翻成一句人话：老板娘看到就知道下一步干什么 */
 function cloudErrText(e){
@@ -5753,7 +6052,8 @@ function cloudErrText(e){
   if (s === 404) return '找不到这个仓库或文件，仓库名是不是写错了';
   if (s === 422) return '仓库暂时没接住这份写入，等会儿自动再试';
   if (!navigator.onLine) return '这台手机现在没联网，等有网自动补';
-  return '没连上云端（' + ((e && e.message) || '网络') + '）';
+  if (/Failed to fetch|NetworkError|load failed|fetch/i.test(String((e && e.message) || ''))) return '网络这会儿不稳，等会儿自动再试';
+  return '没连上云端（' + String((e && e.message) || '网络').slice(0, 50) + '）';
 }
 function cloudPermBad(e){ const s = e && Number(e.status); return s === 401 || s === 403 || s === 404; }
 function cloudFail(e){
@@ -5785,16 +6085,26 @@ function cloudPush(tryN){
   /* 写之前先看一眼：云端那份是不是另一台手机、在我上次同步之后写的。
      是的话先把它的单合进来再一起推 —— 两台同时开单，谁也别把谁盖掉。 */
   let merged = false;
+  /* 这台手机本地一笔都没有、也从没跟云端对上过（刚装好 / 清过缓存）：
+     先把店里的账接过来再推。不然它一推，店里的账就被推成空的了 —— 这是最贵的错。 */
+  const localEmpty = !(db.orders||[]).length && !(db.customers||[]).length && !(db.appointments||[]).length
+    && !Number((db.settings || {}).cloudAt);
   const run = () => cloudPull().then(cur => {
     const mineAt = Number((db.settings || {}).cloudAt) || 0;
-    if (!merged && cur && cur.obj && cur.dev && cur.dev !== DEV_ID && cur.at > mineAt + 3000) {
-      merged = true;
-      let r = { ord:0, cus:0 };
+    /* 推之前一律先合一遍，不再靠「云端是几秒前写的」去猜。
+       以前只在「云端写入比我上次同步晚 3 秒」时才合：两台手机同一秒各开一单，
+       刚同步过的那台就被判成「云端没变」，拿着自己的账顶着云端最新 sha 写回去，对方那单当场没了。
+       mergeDB 本来就尊重撤销记录（另一台删掉的单不会被合回来），所以每次都合是安全的。 */
+    if (cur && cur.obj) {
+      let r = { ord:0, cus:0, ordDrop:0 };
       try { r = mergeDB(cur.obj) || r; recomputeCust(); } catch(e){}
+      const changed = (Number(r.ord) || 0) + (Number(r.cus) || 0) + (Number(r.ordDrop) || 0);
       saveDB(true);
-      LAST_MERGE = { at: cur.at, ord: Number(r.ord) || 0, cus: Number(r.cus) || 0, when: Date.now() };
-      CLOUD_STATE = { at: Date.now(), msg: '另一台手机也改过账本，已经合到一起' + (LAST_MERGE.ord ? ('（多出 ' + LAST_MERGE.ord + ' 单）') : '') };
-      return cloudPull().then(f2 => push(f2 && f2.sha));
+      if (changed) {
+        LAST_MERGE = { at: cur.at, ord: Number(r.ord) || 0, cus: Number(r.cus) || 0, when: Date.now() };
+        CLOUD_STATE = { at: Date.now(), msg: '另一台手机也改过账本，已经合到一起' + (LAST_MERGE.ord ? ('（多出 ' + LAST_MERGE.ord + ' 单）') : '') + ((r && r.ordDrop) ? ('；其中 ' + r.ordDrop + ' 单是另一台删掉的，这里也一起删了') : '') };
+        return cloudPull().then(f2 => push(f2 && f2.sha));
+      }
     }
     return push(cur && cur.sha);
   });
@@ -5806,7 +6116,7 @@ function cloudPush(tryN){
     /* 先把同步时间写回去，再记「刚推过的是这一版」——不然这点时间差会让它每次都觉得账变了，白推一遍 */
     db.settings.cloudAt = Date.now(); saveDB(true);
     __lastPush = JSON.stringify(db);
-    CLOUD.pending = 0; CLOUD.fail = 0; CLOUD.lastOk = Date.now();
+    CLOUD.pending = 0; CLOUD.fail = 0; CLOUD.dirty = 0; CLOUD.lastOk = Date.now();
     try { localStorage.setItem(CLOUD_KEY, JSON.stringify(CLOUD)); } catch(err){}
     cloudClearRetry();
     if (!(LAST_MERGE && Date.now() - LAST_MERGE.when < 60000)) {
@@ -5828,12 +6138,17 @@ function cloudPush(tryN){
 }
 /* 上次没推上去：开门后、或手机刚连上网，自己补一次，不用人管 */
 function cloudRetrySoon(){
-  if (!cloudReady() || !CLOUD.pending) return;
+  if (!cloudReady() || !(CLOUD.pending || CLOUD.dirty)) return;
   cloudClearRetry();
   __retryT = setTimeout(() => { __retryT = null; cloudPush(1); }, 4000);
 }
 function cloudSchedule(){
   if (!cloudReady()) return;
+  /* 有改动先在本地盖个章：真推上去了才擦。
+     以前只靠下面这个 15 秒定时器 —— 人开完单顺手切走、锁屏、关掉页面，
+     定时器跟着一起没了，这一单永远不上云，老板娘那边就当没这单。 */
+  CLOUD.dirty = Date.now();
+  try { localStorage.setItem(CLOUD_KEY, JSON.stringify(CLOUD)); } catch(e){}
   clearTimeout(__pushT);
   __pushT = setTimeout(() => { cloudPush(); }, 15000);
 }
@@ -5921,6 +6236,17 @@ function cloudCheckOnOpen(){
     if (!res.obj) { CLOUD_STATE = { at:0, msg:'云端还没有账本，第一次同步会建一份' }; return; }
     const localAt = Number(db.settings.cloudAt) || 0;
     if (res.at > localAt + 1000) {
+      /* 刚装好的手机：本机一笔都没有。这时候问她「合并 / 覆盖 / 先不动」纯属为难人 ——
+         她要的就是店里的账，直接接上，说一句「接上了」就行。 */
+      const emptyLocal = !(db.orders||[]).length && !(db.customers||[]).length
+        && !(db.appointments||[]).length && !(db.recharges||[]).length && !(db.students||[]).length && !localAt;
+      if (emptyLocal) {
+        applyObj(res.obj, 'merge');
+        CLOUD_STATE = { at: Date.now(), msg: '店里的账已接上' };
+        toast('店里的账已经接上了：' + (db.orders||[]).length + ' 单 · ' + (db.customers||[]).length + ' 位客人');
+        if (ui) render();
+        return;
+      }
       __cloudObj = res.obj;
       __cloudDev = res.dev || '';
       cloudPullAsk();
@@ -5935,6 +6261,7 @@ function cloudCheckOnOpen(){
    这边开 App 就去看一眼，有新单自动排进预约，再把文件挪到 inbox/done/。
    建议单开一个空仓库专收预约：客人页上的令牌只给那个仓库，碰不到账本。 */
 let INBOX_STATE = { at:0, n:0, lead:0, msg:'' };
+let INBOX_ERR = '', INBOX_ERR_AT = 0;
 let __inboxBusy = false, __inboxNew = 0, __inboxLead = 0, __inboxAt = 0;
 function inhRepo(){
   return { owner: CLOUD.inboxOwner || CLOUD.owner,
@@ -5950,11 +6277,23 @@ function inhHead(){ return { 'Authorization':'Bearer ' + inhRepo().token, 'Accep
 function inboxList(){
   return fetch(inhUrl(inhDir()) + inhQ(), { headers: inhHead(), cache:'no-store' })
     .then(r => {
-      if (r.status === 404) return [];
       if (r.status === 401 || r.status === 403) throw new Error('收单令牌不对，或没给这个仓库的写权限');
+      if (r.status === 404) return inh404();
       if (!r.ok) throw new Error('读不到收单目录（' + r.status + '）');
       return r.json();
     }).then(a => (Array.isArray(a) ? a : []).filter(f => f.type === 'file' && /\.json$/i.test(f.name)));
+}
+function inh404(){
+  /* 收单目录为空时 GitHub 也回 404；但要先分清「仓库名写错」和「目录还是空的」，
+     不然仓库名填错了，系统会永远说「没有新单」，客人的单就悄悄丢了 */
+  const c = inhRepo();
+  return fetch('https://api.github.com/repos/' + encodeURIComponent(c.owner) + '/' + encodeURIComponent(c.repo),
+      { headers: inhHead(), cache:'no-store' })
+    .then(r => {
+      if (r.status === 401 || r.status === 403) throw new Error('收单令牌不对，或没给这个仓库的写权限');
+      if (r.ok) return [];
+      throw new Error('收单仓库找不到：' + c.owner + '/' + c.repo + '（检查仓库名和收单主人）');
+    });
 }
 function inboxGet(f){
   return fetch(inhUrl(f.path) + inhQ(), { headers: inhHead(), cache:'no-store' })
@@ -5976,6 +6315,72 @@ function inboxMove(f, b64){
     .then(r => !!(r && r.ok)).catch(() => false);
 }
 function inboxTake(rec){
+  /* 客人自己改期 / 自己说不来了：认预约号，不动钱，只动这一单 */
+  if (rec.act === 'move' || rec.act === 'cancel'){
+    const _no = String(rec.no || '').trim();
+    const _a = db.appointments.find(x => x.no && x.no === _no);
+    if (!_a) return 'bad';
+    _a.log = _a.log || [];
+    if (rec.act === 'cancel'){
+      if (_a.status === '已取消') return 'dup';
+      _a.status = '已取消';
+      _a.log.push({ d: TODAY(), t: '客人自己在预约页上说临时不来了' });
+      return 'cancel';
+    }
+    const _nd = String(rec.date || ''), _nt = String(rec.time || '').slice(0, 5);
+    if (!/^\d{4}-\d\d-\d\d$/.test(_nd) || !_nt) return 'bad';
+    if (_a.date === _nd && _a.time === _nt) return 'dup';
+    /* 她改到的这个点，也得照样判一次：撞店休 / 时间已过 / 两人都满。
+       不然她改到关门那天或两个人都有单的点，店里跟没收到一样。 */
+    const _mvNeed = svcMin(_a.service || '');
+    const _mvS = hhmm2min(_nt);
+    const _n0 = new Date();
+    const _mvNow = _n0.getHours() * 60 + _n0.getMinutes();
+    const _mvToday = _nd === TODAY();
+    const _mvPast = _nd < TODAY() || (_mvToday && _mvS + _mvNeed <= _mvNow);
+    const _mvClosed = isClosed(_nd);
+    const _mvFree = whoFreeAt(_nd, _mvS, _mvS + _mvNeed, _a.id);
+    let _mvFit = '', _mvWhy = '', _mvAltD = _nd, _mvAltT = '';
+    if (_mvClosed){
+      _mvFit = 'closed'; _mvWhy = closedWhy(_nd) || '这天标了店休';
+      let _dd = _nd;
+      for (let i = 0; i < 14; i++){ _dd = addDays(_nd, i); if (!isClosed(_dd)) break; }
+      _mvAltD = _dd; _mvAltT = _nt;
+    } else if (_mvPast){
+      _mvFit = 'past'; _mvWhy = '她改到的这个点已经过了';
+      if (_mvToday){
+        const _t3 = nextFreeFor(_a.staff || staffList()[0], _nd, Math.max(_mvNow, 600), _mvNeed, _a.id);
+        if (_t3 + _mvNeed <= 21 * 60){ _mvAltD = _nd; _mvAltT = min2hhmm(_t3); }
+        else { _mvAltD = addDays(_nd, 1); _mvAltT = '10:00'; }
+      } else {
+        _mvAltD = TODAY();
+        _mvAltT = min2hhmm(nextFreeFor(_a.staff || staffList()[0], TODAY(), Math.max(_mvNow, 600), _mvNeed, _a.id));
+      }
+    } else if (!_mvFree.length){
+      _mvFit = 'full'; _mvWhy = '她改到的这个点两个人手上都有单';
+      const _who = staffList().slice().sort((x, y) =>
+        nextFreeFor(x, _nd, _mvS, _mvNeed, _a.id) - nextFreeFor(y, _nd, _mvS, _mvNeed, _a.id))[0];
+      _mvAltD = _nd; _mvAltT = min2hhmm(nextFreeFor(_who, _nd, _mvS, _mvNeed, _a.id));
+    }
+    /* 原来那位这个点有单、另一个人空着，就顺手换人，别硬塞 */
+    if (_mvFree.length && _a.staff && _mvFree.indexOf(_a.staff) < 0) _a.staff = _mvFree[0];
+    if (!_mvFree.length && !_a.staff) _a.staff = staffList()[0];
+    _a.prevDate = _a.date;
+    _a.moved = (Number(_a.moved) || 0) + 1;
+    _a.date = _nd;
+    _a.time = _nt;
+    if (_mvFit){
+      _a.fit = _mvFit; _a.fitWhy = _mvWhy; _a.fitAltDate = _mvAltD; _a.fitAltTime = _mvAltT;
+      if (String(_a.note || '').indexOf('要回她改时间') < 0){
+        _a.note = (_a.note || '') + (_a.note ? ' ｜ ' : '') + '要回她改时间：' + _mvWhy;
+      }
+    } else {
+      delete _a.fit; delete _a.fitWhy; delete _a.fitAltDate; delete _a.fitAltTime;
+      _a.note = String(_a.note || '').replace(/\s*｜?\s*要回她改时间：[^｜]*/g, '').trim();
+    }
+    _a.log.push({ d: TODAY(), t: '客人自己改到 ' + _nd + ' ' + _nt });
+    return 'move';
+  }
   const name = String(rec.name || '').trim(), phone = String(rec.phone || '').trim();
   if (!name) return 'bad';
   const refN = String(rec.ref || '').trim();
@@ -6007,18 +6412,400 @@ function inboxTake(rec){
     refC.refCount = (Number(refC.refCount) || 0) + 1;
   }
   const _need = svcMin(rec.service || ''), _s0 = hhmm2min(time);
-  const _pick = whoFreeAt(date, _s0, _s0 + _need)[0] || staffList().map(s => ({ s: s, t: nextFreeFor(s, date, _s0, _need) })).sort((a, b) => a.t - b.t)[0].s;
+  /* 客人自己点的，没法当场商量时间：撞店休 / 时间已过 / 两人都有单，都要留个话给她 */
+  const _nowMin = (function(){ const n = new Date(); return n.getHours() * 60 + n.getMinutes(); })();
+  const _isToday = date === TODAY();
+  const _past = date < TODAY() || (_isToday && _s0 + _need <= _nowMin);
+  const _closed = isClosed(date);
+  const _free = whoFreeAt(date, _s0, _s0 + _need);
+  const _staffs = staffList();
+  const _pick = _free[0] || _staffs.slice().sort((a, b) => nextFreeFor(a, date, _s0, _need) - nextFreeFor(b, date, _s0, _need))[0];
+  const _full = !_free.length;
+  let _fit = '', _fitWhy = '', _fitAltD = date, _fitAltT = '';
+  if (_closed){
+    _fit = 'closed'; _fitWhy = closedWhy(date) || '这天标了店休';
+    let _dd = date;
+    for (let i = 0; i < 14; i++){ _dd = addDays(date, i); if (!isClosed(_dd)) break; }
+    _fitAltD = _dd; _fitAltT = time;
+  } else if (_past){
+    _fit = 'past'; _fitWhy = '她写的时间已经过了';
+    if (_isToday){
+      const _t2 = nextFreeFor(_pick, date, Math.max(_nowMin, 600), _need);
+      if (_t2 + _need <= 21 * 60){ _fitAltD = date; _fitAltT = min2hhmm(_t2); }
+      else { _fitAltD = addDays(date, 1); _fitAltT = '10:00'; }
+    } else {
+      _fitAltD = TODAY(); _fitAltT = min2hhmm(nextFreeFor(_pick, TODAY(), Math.max(_nowMin, 600), _need));
+    }
+  } else if (_full){
+    _fit = 'full'; _fitWhy = '这个点两个人手上都有单';
+    _fitAltD = date; _fitAltT = min2hhmm(nextFreeFor(_pick, date, _s0, _need));
+  }
   db.appointments.push({ id: uid(), cid: c.id, name: c.name, phone: c.phone || '',
     date, time, service: rec.service || '', staff: _pick, dur: _need, hands: 1, status:'待服务',
+    fit: _fit, fitWhy: _fitWhy, fitAltDate: _fitAltD, fitAltTime: _fitAltT,
     note: (rec.note || '') + (refC ? (rec.note ? ' ｜ ' : '') + refC.name + ' 推荐' : '') +
-          (isClosed(date) ? ((rec.note || refC) ? ' ｜ ' : '') + (closedWhy(date) || '这天标了店休') + '，要回她改时间' : ''),
+          (_fit ? ((rec.note || refC) ? ' ｜ ' : '') + '要回她改时间：' + _fitWhy : ''),
     no: rec.no || '', src:'客人自约' });
   return 'new';
 }
+/* ---------- 装到手机桌面 + 客人一约手机就响 ---------- */
+const NOTI_KEY = 'yeda_noti_v1';
+const NOTI_OK_KEY = 'yeda_noti_ok_v1';
+const WX_OK_KEY = 'yeda_wx_ok_v1';
+function isIOS(){ try { const ua = navigator.userAgent || ''; return /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/i.test(ua) && (navigator.maxTouchPoints || 0) > 1); } catch(e){ return false; } }
+function isStandalone(){ try { return (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true; } catch(e){ return false; } }
+/* 手机为什么开不了通知：'' = 能用；ios-install = iPhone 还在浏览器里；file = 本地文件；none = 这机器不支持 */
+function notiWhy(){
+  try {
+    if (location.protocol === 'file:') return 'file';
+    if (typeof Notification === 'undefined') return 'none';
+    if (isIOS() && !isStandalone()) return 'ios-install';
+    return '';
+  } catch(e){ return 'none'; }
+}
+function notiSupported(){ return notiWhy() === ''; }
+function notiPerm(){
+  if (!notiSupported()) return 'unsupported';
+  try { return Notification.permission; } catch(e){ return 'unsupported'; }
+}
+function notiAsk(){
+  if (notiWhy() === 'ios-install'){ toast('iPhone：先点「分享」→「添加到主屏幕」，从桌面图标进来才能开通知'); return; }
+  if (!notiSupported()){ toast('这台设备开不了网页通知，先照提示装到桌面再试'); return; }
+  if (notiPerm() === 'granted'){ toast('通知已经开着'); return; }
+  try {
+    Promise.resolve(Notification.requestPermission()).then(function(p){
+      try { localStorage.setItem(NOTI_KEY, p); } catch(e){}
+      if (ui) render();
+      if (p === 'granted'){ notiBuzz(); notiShow('通知开好了', '客人一约，手机会像微信一样响一声', 'yeda-hello'); }
+      else toast('没开成：手机上要给这个网页「允许通知」');
+    });
+  } catch(e){ toast('这台手机开不了通知，先装到桌面用'); }
+}
+function notiNo(){ try { localStorage.setItem(NOTI_KEY + '_no', '1'); } catch(e){} if (ui) render(); }
+function notiShow(t, b, key){
+  if (notiPerm() !== 'granted') return false;
+  const opt = { body: b, icon: 'icon-192.png', badge: 'icon-192.png',
+    tag: key || 'yeda-inbox', renotify: true };
+  /* iPhone／iPad：系统不认页面里直接 new Notification()，只有 Service Worker 那条路才弹得出来 */
+  if (isIOS() && navigator.serviceWorker && navigator.serviceWorker.ready){
+    try {
+      navigator.serviceWorker.ready
+        .then(function(reg){ return reg.showNotification(t, opt); })
+        .then(function(){ try { localStorage.setItem(NOTI_OK_KEY, String(Date.now())); } catch(e){} if (ui) render(); })
+        .catch(function(){});
+      return true;
+    } catch(e){}
+  }
+  try {
+    const n = new Notification(t, opt);
+    n.onclick = function(){ try { window.focus(); } catch(e){} try { n.close(); } catch(e){} };
+    setTimeout(function(){ try { n.close(); } catch(e){} }, 30000);
+    try { localStorage.setItem(NOTI_OK_KEY, String(Date.now())); } catch(e){}
+    return true;
+  } catch(e){ return false; }
+}
+function notiBuzz(){
+  try { if (navigator.vibrate) navigator.vibrate([140, 90, 140, 90, 260]); } catch(e){}
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    const ac = new AC(), t0 = ac.currentTime;
+    [[880, 0], [1175, 0.16], [1568, 0.32]].forEach(function(x){
+      const o = ac.createOscillator(), g = ac.createGain();
+      o.type = 'sine'; o.frequency.value = x[0];
+      g.gain.setValueAtTime(0.0001, t0 + x[1]);
+      g.gain.exponentialRampToValueAtTime(0.16, t0 + x[1] + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + x[1] + 0.28);
+      o.connect(g); g.connect(ac.destination);
+      o.start(t0 + x[1]); o.stop(t0 + x[1] + 0.32);
+    });
+    setTimeout(function(){ try { ac.close(); } catch(e){} }, 1500);
+  } catch(e){}
+}
+let __titleTimer = null;
+function notiTitle(msg){
+  try {
+    if (__titleTimer) return;
+    let on = false;
+    __titleTimer = setInterval(function(){
+      if (!document.hidden){ notiTitleStop(); return; }
+      on = !on; document.title = on ? msg : '野田美甲 · 门店管理';
+    }, 1200);
+    window.addEventListener('focus', notiTitleStop, { once: true });
+  } catch(e){}
+}
+function notiTitleStop(){
+  if (__titleTimer){ clearInterval(__titleTimer); __titleTimer = null; }
+  try { document.title = '野田美甲 · 门店管理'; } catch(e){}
+}
+function notiOnInbox(tag, list){
+  const bits = [];
+  (list || []).slice(0, 3).forEach(function(a){
+    const svc = String(a.service || '').replace(/（[^）]*）/g, '').replace(/\s*¥.*$/, '');
+    bits.push((a.name || '客人') + ' ' + String(a.date || '').slice(5) + ' ' + String(a.time || '') + (svc ? ' ' + svc : ''));
+  });
+  if (tag.mv) bits.push(tag.mv + ' 条改期');
+  if (tag.cm) bits.push(tag.cm + ' 条取消');
+  if (tag.lead) bits.push(tag.lead + ' 条培训咨询');
+  const head = tag.n ? ('新预约 ' + tag.n + ' 条') : '店里来消息了';
+  const body = bits.length ? bits.join('；') : '打开看一眼';
+  notiBuzz();
+  notiShow(head, body, 'yeda-inbox-' + Date.now());
+  if (document.hidden) notiTitle('（' + head + '）');
+}
+function notiBar(){
+  if (!inhReady()) return '';
+  const p = notiPerm();
+  if (p === 'unsupported' || p === 'granted') return '';
+  let no = '';
+  try { no = localStorage.getItem(NOTI_KEY + '_no') || ''; } catch(e){}
+  if (no === '1') return '';
+  const denied = (p === 'denied');
+  return `<div class="card" style="background:#fff3f6;border:1px solid #f3cfda;padding:11px 13px" data-noti-bar="1">
+    <div style="font-size:12.5px;font-weight:700;color:#a2506a">${denied ? '手机把这个网页的通知挡住了' : '客人一约，手机就响一声'}</div>
+    <div style="font-size:11.5px;color:#8a6472;line-height:1.75;margin-top:3px">${denied
+      ? '现在客人下了单，你不打开这个页面就不知道。到手机「设置 → 通知」里找到浏览器，把通知打开。'
+      : '点「允许通知」，客人点完「发送」，这台手机就像收微信一样响一声、弹一条，不用一直盯着页面。'}</div>
+    <div style="margin-top:8px;display:flex;gap:8px">
+      ${denied ? '' : '<button class="btn mini" style="margin-top:0" onclick="notiAsk()">允许通知</button>'}
+      <button class="btn mini ghost" style="margin-top:0" onclick="notiNo()">先不用</button>
+    </div>
+  </div>`;
+}
+function pwaHint(){
+  try {
+    if (localStorage.getItem('yeda_pwa_v1') === '1') return '';
+    const ua = navigator.userAgent || '';
+    if (!/Mobile|Android|iPhone|iPad/i.test(ua)) return '';
+    const standalone = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || navigator.standalone;
+    if (standalone) return '';
+    const ios = /iPhone|iPad|iPod/i.test(ua);
+    const tip = ios
+      ? '点页面下方「分享」（方框加箭头）→「添加到主屏幕」。加好以后从这个图标进去，客人下单才会弹通知；只留在浏览器里，iPhone 是不让网页弹通知的。'
+      : '点右上角「⋮」→「添加到主屏幕 / 安装应用」，桌面就有个图标，以后一点就进。';
+    return `<div class="card" style="background:#eef7ff;border:1px solid #cfe6f8;padding:11px 13px" data-pwa-hint="1">
+      <div style="font-size:12.5px;font-weight:700;color:#2f6b96">把它放到手机桌面</div>
+      <div style="font-size:11.5px;color:#4a7591;line-height:1.75;margin-top:3px">${tip}</div>
+      <button class="btn mini ghost" style="margin-top:8px" onclick="pwaDone()">知道了</button>
+    </div>`;
+  } catch(e){ return ''; }
+}
+function pwaDone(){ try { localStorage.setItem('yeda_pwa_v1', '1'); } catch(e){} if (ui) render(); }
+
+/* ---------- 客人一约，微信里也来一条 ---------- */
+/* 手机弹通知得页面开着；微信这一条是补的：页面在后台、甚至被系统清了，只要手机能上网，
+   微信里照样收得到。走的是「推送服务商」，老板娘扫个码关注一下就行，不装 App。 */
+const WX_KEY = 'yeda_wx_v1';
+function wxGet(){ try { return String(localStorage.getItem(WX_KEY) || ''); } catch(e){ return ''; } }
+function wxKind(k){
+  k = String(k || '').trim();
+  if (/^https?:\/\//i.test(k)) return 'url';
+  if (/^(SCT|sctp)/i.test(k)) return 'serverchan';
+  if (/^[0-9a-f]{32}$/i.test(k)) return 'pushplus';
+  return '';
+}
+function wxWho(k){
+  const t = wxKind(k);
+  if (t === 'url') return /qyapi\.weixin/i.test(k) ? '企业微信机器人' : '自建地址';
+  if (t === 'serverchan') return 'Server酱';
+  if (t === 'pushplus') return 'PushPlus';
+  return '认不出';
+}
+function wxAsk(){
+  const k = wxGet();
+  const v = prompt('把微信推送的口令粘进来（PushPlus 是 32 位字符，Server酱 以 SCT 开头；企业微信机器人可以用地址）。\n粘完点确定，下次客人一约，微信里就来一条。', k);
+  if (v === null) return;
+  const t = wxKind(v);
+  if (!v.trim()){ try { localStorage.removeItem(WX_KEY); } catch(e){} toast('微信提醒关掉了'); if (ui) render(); return; }
+  if (!t){ toast('这个口令认不出来：PushPlus 是 32 位字符，Server酱 以 SCT 开头'); return; }
+  try { localStorage.setItem(WX_KEY, v.trim()); } catch(e){}
+  toast('记下了：走' + wxWho(v));
+  if (ui) render();
+  wxPush('野田美甲 · 微信提醒开好了', '客人一约，这条微信里就来一条。' + wxStamp());
+}
+function wxPush(title, body){
+  const k = wxGet();
+  const t = wxKind(k);
+  if (!t) return Promise.resolve(false);
+  let p = null;
+  try {
+    if (t === 'pushplus'){
+      p = fetch('https://www.pushplus.plus/send', { method:'POST', headers:{ 'Content-Type':'application/json' },
+        body: JSON.stringify({ token:k, title:title, content:body, template:'txt' }) });
+    } else if (t === 'serverchan'){
+      p = fetch('https://sctapi.ftqq.com/' + encodeURIComponent(k) + '.send', { method:'POST',
+        headers:{ 'Content-Type':'application/x-www-form-urlencoded;charset=UTF-8' },
+        body: 'title=' + encodeURIComponent(title) + '&desp=' + encodeURIComponent(body) });
+    } else {
+      p = fetch(k, { method:'POST', headers:{ 'Content-Type':'application/json' },
+        body: JSON.stringify({ msgtype:'text', text:{ content: title + '\n' + body } }) });
+    }
+  } catch(e){ return Promise.resolve(false); }
+  return p.then(r => r.text().then(tx => {
+    let j = null; try { j = JSON.parse(tx); } catch(e){}
+    const ok = !!(r.ok && (!j || j.code === 200 || j.errno === 0 || j.errcode === 0 || j.Code === 0));
+    if (!ok){
+      WX_ERR = '微信没发出去（' + (j && (j.msg || j.message || j.errmsg) ? (j.msg || j.message || j.errmsg) : 'HTTP ' + r.status) + '）';
+      WX_ERR_AT = Date.now();
+    } else {
+      WX_ERR = ''; WX_ERR_AT = 0;
+      try { localStorage.setItem(WX_OK_KEY, String(Date.now())); } catch(e){}
+    }
+    return ok;
+  })).catch(e => {
+    WX_ERR = '微信没发出去（' + inboxErrText(e) + '）';
+    WX_ERR_AT = Date.now();
+    return false;
+  });
+}
+function wxStamp(){
+  const d = new Date(), p = n => String(n).replace(/^(\d)$/, '0$1');
+  return p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+}
+let WX_ERR = '', WX_ERR_AT = 0;
+function wxOnInbox(tag, list){
+  if (!wxKind(wxGet())) return;
+  const bits = [];
+  (list || []).slice(0, 5).forEach(function(a){
+    const svc = String(a.service || '').replace(/（[^）]*）/g, '').replace(/\s*¥.*$/, '');
+    bits.push((a.name || '客人') + ' ' + String(a.date || '').slice(5) + ' ' + String(a.time || '') + (svc ? ' ' + svc : ''));
+  });
+  if (tag.mv) bits.push(tag.mv + ' 条改期');
+  if (tag.cm) bits.push(tag.cm + ' 条取消');
+  if (tag.lead) bits.push(tag.lead + ' 条培训咨询');
+  const head = tag.n ? ('新预约 ' + tag.n + ' 条') : '店里来消息了';
+  wxPush('野田美甲 · ' + head, (bits.join('\n') || '打开看一眼') + '\n\n' + wxStamp());
+}
+function wxBar(){
+  if (!inhReady()) return '';
+  const k = wxGet();
+  if (k && wxKind(k)){
+    if (!WX_ERR || Date.now() - WX_ERR_AT > 12 * 3600 * 1000) return '';
+    return `<div class="card" style="background:#fff6e8;border:1px solid #f0dcb8;padding:10px 13px" data-wx-bar="1">
+      <div style="font-size:12px;color:#8a6a2f;line-height:1.7">${esc(WX_ERR)}。微信这条先不通，手机通知照旧。</div>
+      <button class="btn mini ghost" style="margin-top:6px" onclick="wxAsk()">换个口令</button>
+    </div>`;
+  }
+  if (localStorage.getItem(WX_KEY + '_no') === '1') return '';
+  return `<div class="card" style="background:#f2fff6;border:1px solid #cfe9d8;padding:10px 13px" data-wx-bar="1">
+    <div style="font-size:12px;font-weight:700;color:#2f7a4d">页面关着也想收到？让微信提醒一声</div>
+    <div style="font-size:11.5px;color:#4f7a61;line-height:1.75;margin-top:3px">手机通知要页面开着才响。微信这条是补的：手机能上网就收得到，页面关了也算。要先在推送服务上关注一个公众号、拿个口令。</div>
+    <div style="margin-top:7px;display:flex;gap:8px">
+      <button class="btn mini" style="margin-top:0" onclick="wxAsk()">粘口令开通</button>
+      <button class="btn mini ghost" style="margin-top:0" onclick="wxNo()">先不用</button>
+    </div>
+  </div>`;
+}
+function wxNo(){ try { localStorage.setItem(WX_KEY + '_no', '1'); } catch(e){} if (ui) render(); }
+/* ---------- 提醒到底响不响：自己试一条 ---------- */
+/* 通知开了没、微信通不通，光看开关不算数。让她点一下，真发一条：
+   手机弹出来、微信收到，才算真的没问题；弹不出来当场告诉她去哪儿开。 */
+function _ts(v){ const n = Number(v) || 0; return n; }
+function remindLast(){
+  let n = 0, w = 0;
+  try { n = _ts(localStorage.getItem(NOTI_OK_KEY)); } catch(e){}
+  try { w = _ts(localStorage.getItem(WX_OK_KEY)); } catch(e){}
+  return { noti: n, wx: w };
+}
+function tsWord(t){
+  if (!t) return '';
+  const d = new Date(t), now = Date.now(), p = n => String(n).replace(/^(\d)$/, '0$1');
+  const hm = p(d.getHours()) + ':' + p(d.getMinutes());
+  if (now - t < 60 * 60 * 1000) return Math.max(1, Math.round((now - t) / 60000)) + ' 分钟前';
+  if (now - t < 24 * 3600 * 1000) return Math.round((now - t) / 3600000) + ' 小时前';
+  return p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + hm;
+}
+function notiTest(){
+  if (notiWhy() === 'ios-install'){ toast('iPhone：通知只在桌面图标里能开，先「分享」→「添加到主屏幕」'); return; }
+  if (!notiSupported()){ toast('这台设备开不了网页通知，先把页面添加到主屏幕再用'); return; }
+  if (notiPerm() !== 'granted'){ notiAsk(); return; }
+  const ok = notiShow('野田美甲 · 试一条', '客人一约就这样：叮一声、弹这条。看到了就说明没问题。', 'yeda-test-' + Date.now());
+  notiBuzz();
+  if (ok) toast('发出去了，看到了吗？没看到就是手机把通知静音了');
+  else toast('没弹出来：手机把浏览器的通知挡了，去「设置 → 通知」里打开');
+}
+function wxTest(){
+  if (!wxKind(wxGet())){ wxAsk(); return; }
+  toast('正在发…');
+  wxPush('野田美甲 · 试一条', '这条能收到，客人一约就会这样来一条。' + wxStamp()).then(ok => {
+    toast(ok ? '发出去了，看一眼微信' : (WX_ERR || '没发出去'));
+    if (ui) render();
+  });
+}
+function remindBar(){
+  if (!inhReady()) return '';
+  const p = notiPerm(), k = wxKind(wxGet()), last = remindLast();
+  const notiOn = (p === 'granted'), wxOn = !!k;
+  if (!notiOn && !wxOn) return '';
+  let no = '';
+  try { no = localStorage.getItem('yeda_remind_no_v1') || ''; } catch(e){}
+  /* 收过单、但三天没响过一次 → 多半是手机把通知掐了 */
+  const lastAny = Math.max(last.noti, last.wx);
+  const sawInbox = (INBOX_STATE.at || 0);
+  const _stale = t => (!t || Date.now() - t > 3 * 24 * 3600 * 1000);
+  /* 微信还在收着就别报警：两个通道只要有一个通着，客人一约她照样知道 */
+  const mute = (notiOn && sawInbox && Date.now() - sawInbox < 3 * 24 * 3600 * 1000 && _stale(last.noti) && _stale(last.wx));
+  if (mute && no !== '1'){
+    return `<div class="card" style="background:#fff6e8;border:1px solid #f0dcb8;padding:11px 13px" data-remind-bar="1">
+      <div style="font-size:12.5px;font-weight:700;color:#8a6a2f">最近三天，手机一次都没响过</div>
+      <div style="font-size:11.5px;color:#8a6b3c;line-height:1.75;margin-top:3px">单子是收进来了，但通知没弹。点下面试一条：弹不出来，就是手机把浏览器的通知静音了。</div>
+      <div style="margin-top:8px;display:flex;gap:8px">
+        <button class="btn mini" style="margin-top:0" onclick="notiTest()">试一条手机通知</button>
+        <button class="btn mini ghost" style="margin-top:0" onclick="remindNo()">知道了</button>
+      </div>
+    </div>`;
+  }
+  const bits = [];
+  if (notiOn) bits.push(last.noti ? ('手机 ' + tsWord(last.noti) + ' 响过') : '手机还没试过');
+  if (!notiOn && isIOS() && !isStandalone()) bits.push('手机通知要先加到桌面');
+  if (!wxOn) bits.push('微信还没接上');
+  if (wxOn) bits.push(last.wx ? ('微信 ' + tsWord(last.wx) + ' 收到过') : '微信还没试过');
+  return `<div class="card" style="background:#fbfaff;border:1px solid #e6e2f4;padding:9px 12px" data-remind-bar="1">
+    <div style="font-size:11.5px;color:#6d6491;line-height:1.7">${esc(bits.join('；'))}</div>
+    <div style="margin-top:7px;display:flex;gap:8px;flex-wrap:wrap">
+      ${notiOn ? '<button class="btn mini ghost" style="margin-top:0" onclick="notiTest()">试一条手机通知</button>' : ''}
+      ${wxOn ? '<button class="btn mini ghost" style="margin-top:0" onclick="wxTest()">试一条微信</button>' : ''}
+      <button class="btn mini ghost" style="margin-top:0" onclick="remindNo()">收起</button>
+    </div>
+  </div>`;
+}
+function remindNo(){ try { localStorage.setItem('yeda_remind_no_v1', '1'); } catch(e){} if (ui) render(); }
+/* ---------- 客人手机往店里递单的那条通道，通不通 ---------- */
+/* 客人点「发送」是先发给中转，再由中转写进收单仓库。中转停了（欠费、下线），
+   客人那边看着像「没发出去」，店里这边收单照样正常——所以得单独探一下这条通道。 */
+const RELAY_URL = 'https://yeda-relay-hsyxmcdorg.cn-hangzhou.fcapp.run';
+let RELAY_OK = null, RELAY_WHY = '', RELAY_AT = 0, __relayBusy = false;
+function relayWord(j, status){
+  const msg = String((j && (j.Message || j.message || j.Code || j.code)) || '');
+  if (/debt|欠费/i.test(msg)) return '通道服务停了（后台欠费），得去续一下费';
+  if (/AccessDenied/i.test(msg)) return '通道服务被停了（' + msg + '）';
+  if (msg) return '通道返回不正常：' + msg;
+  return '通道返回不正常（HTTP ' + status + '）';
+}
+function relayProbe(){
+  if (__relayBusy) return Promise.resolve(RELAY_OK);
+  __relayBusy = true;
+  return fetch(RELAY_URL + '/?t=' + Date.now(), { cache:'no-store' })
+    .then(r => r.text().then(t => {
+      let j = null; try { j = JSON.parse(t); } catch(e){}
+      RELAY_OK = !!(r.ok && j && j.ok === true && j.ready === true);
+      RELAY_WHY = RELAY_OK ? '' : relayWord(j, r.status);
+      RELAY_AT = Date.now();
+    }))
+    .catch(e => {
+      RELAY_OK = false;
+      RELAY_WHY = navigator.onLine ? ('通道这会儿没连上（' + inboxErrText(e) + '）') : '这台手机现在没网';
+      RELAY_AT = Date.now();
+    })
+    .then(() => { __relayBusy = false; if (ui) render(); return RELAY_OK; });
+}
 function inboxScan(auto){
   if (!inhReady() || __inboxBusy) return Promise.resolve({ n:0, lead:0 });
+  relayProbe();
   __inboxBusy = true;
-  const tag = { n:0, lead:0, dup:0, bad:0, moved:0 };
+  const tag = { n:0, lead:0, dup:0, bad:0, moved:0, mv:0, cm:0 };
+  const _hadIds = {};
+  (db.appointments || []).forEach(a => { _hadIds[a.id] = 1; });
   return inboxList().then(list => {
     if (!list.length){
       /* 没有新单时别把「刚收进几条」这句话盖掉，不然报表页看不到刚刚发生了什么 */
@@ -6032,6 +6819,8 @@ function inboxScan(auto){
         const r = inboxTake(got.rec);
         if (r === 'new') tag.n++;
         else if (r === 'lead') tag.lead++;
+        else if (r === 'move') tag.mv++;
+        else if (r === 'cancel') tag.cm++;
         else if (r === 'dup') tag.dup++;
         else { tag.bad++; return; }
         return inboxMove(f, got.b64).then(ok => { if (ok) tag.moved++; });
@@ -6039,17 +6828,31 @@ function inboxScan(auto){
     });
     return chain.then(() => tag);
   }).then(tag => {
-    if (tag.n || tag.lead){
+    INBOX_ERR = ''; INBOX_ERR_AT = 0;
+    if (tag.n || tag.lead || tag.mv || tag.cm){
       saveDB();
       __inboxNew = tag.n; __inboxLead = tag.lead;
       __inboxAt = Date.now();
       if (tag.n) ui.adt = TODAY();
       render();
-      toast(tag.n ? ('客人自己约了 ' + tag.n + ' 条，已经排进预约') : ('新来 ' + tag.lead + ' 条培训咨询'));
+      const _bits = [];
+      if (tag.n) _bits.push('客人自己约了 ' + tag.n + ' 条');
+      if (tag.mv) _bits.push(tag.mv + ' 条改期');
+      if (tag.cm) _bits.push(tag.cm + ' 条取消');
+      if (tag.lead) _bits.push(tag.lead + ' 条培训咨询');
+      const _fitN = fitWaitList().length;
+      if (_fitN) _bits.push(_fitN + ' 条时间撞了，得回她一句');
+      toast(_bits.join('、'));
+      notiOnInbox(tag, (db.appointments || []).filter(a => !_hadIds[a.id]));
+      wxOnInbox(tag, (db.appointments || []).filter(a => !_hadIds[a.id]));
     }
-    if (tag.n || tag.lead){
-      INBOX_STATE = { at: Date.now(), n: tag.n, lead: tag.lead,
-        msg: '刚收进 ' + tag.n + ' 条预约' + (tag.lead ? '、' + tag.lead + ' 条咨询' : '') };
+    if (tag.n || tag.lead || tag.mv || tag.cm){
+      const _m = [];
+      if (tag.n) _m.push('新预约 ' + tag.n);
+      if (tag.mv) _m.push('改期 ' + tag.mv);
+      if (tag.cm) _m.push('取消 ' + tag.cm);
+      if (tag.lead) _m.push('咨询 ' + tag.lead);
+      INBOX_STATE = { at: Date.now(), n: tag.n, lead: tag.lead, msg: '刚收进 ' + _m.join('、') };
     } else if (!INBOX_STATE.at){
       INBOX_STATE = { at: Date.now(), n: 0, lead: 0, msg: '没有新单' };
     } else {
@@ -6058,14 +6861,100 @@ function inboxScan(auto){
     if (ui && ui.tab === 'report') render();
     return tag;
   }).catch(e => {
-    INBOX_STATE = { at:0, n:0, lead:0, msg:'收单失败：' + (e && e.message ? e.message : '网络') };
-    if (ui && ui.tab === 'report') render();
+    INBOX_ERR = inboxErrText(e); INBOX_ERR_AT = Date.now();
+    INBOX_STATE = { at:0, n:0, lead:0, msg:'收单失败：' + INBOX_ERR };
+    if (ui) render();
     return { n:0, lead:0 };
   }).then(x => { __inboxBusy = false; return x; });
 }
 function inboxNow(){
   if (!inhReady()){ toast('先把收单仓库和令牌填上'); return; }
   toast('正在去收…'); inboxScan(false);
+}
+/* 客人自己约的单，时间撞了要回她一句：店休 / 时间已过 / 两人都有单 */
+function fitWaitList(){
+  return (db.appointments || []).filter(a => a.status === '待服务' && a.fit)
+    .sort((a, b) => (String(a.date) + String(a.time)).localeCompare(String(b.date) + String(b.time)));
+}
+function fitWhen(a){
+  const t = String(a.fitAltTime || '');
+  if (!t) return '';
+  if (a.fitAltDate && a.fitAltDate !== a.date) return String(a.fitAltDate).slice(5) + ' ' + t;
+  return t;
+}
+function clearFitNote(a){
+  if (!a) return;
+  a.note = String(a.note || '').replace(/\s*｜?\s*要回她改时间：[^｜]*/g, '').trim();
+}
+function fitAccept(id){
+  const a = (db.appointments || []).find(x => x.id === id);
+  if (!a) return;
+  const _d0 = a.date, _t0 = a.time;
+  const _nd = a.fitAltDate || a.date, _nt = String(a.fitAltTime || '');
+  if (!/^\d{4}-\d\d-\d\d$/.test(_nd) || !_nt){ toast('这条没算好新时间，你直接点「改期」吧'); return; }
+  a.date = _nd; a.time = _nt;
+  const _s = hhmm2min(a.time), _n = Number(a.dur) || svcMin(a.service);
+  const _fr = whoFreeAt(a.date, _s, _s + _n, a.id);
+  if (_fr.length) a.staff = _fr[0];
+  a.log = a.log || [];
+  a.log.push({ d: TODAY(), t: '客人自己约的单：从 ' + _d0 + ' ' + _t0 + ' 改到 ' + a.date + ' ' + a.time + '（' + (a.fitWhy || '') + '）' });
+  a.fit = ''; a.fitWhy = ''; a.fitAltDate = ''; a.fitAltTime = ''; clearFitNote(a);
+  saveDB(); render(); toast('改到 ' + String(a.date).slice(5) + ' ' + a.time + ' 了');
+}
+function fitKeep(id){
+  const a = (db.appointments || []).find(x => x.id === id);
+  if (!a) return;
+  a.log = a.log || [];
+  a.log.push({ d: TODAY(), t: '照客人写的 ' + a.time + ' 排了（' + (a.fitWhy || '可能挤') + '）' });
+  a.fit = ''; a.fitWhy = ''; a.fitAltDate = ''; a.fitAltTime = ''; clearFitNote(a);
+  saveDB(); render(); toast('就按她写的排上了');
+}
+function copyFitAsk(id){
+  const a = (db.appointments || []).find(x => x.id === id);
+  if (!a) return;
+  const nm = a.name || '亲';
+  const alt = a.fitAltTime ? fitWhen(a) : '';
+  let s;
+  if (a.fit === 'closed') s = nm + '，那天店里休息（' + (a.fitWhy || '店休') + '），我怕你白跑一趟。' + (alt ? '给你挪到 ' + alt + ' 行吗？' : '你哪天空，我给你排上。');
+  else if (a.fit === 'past') s = nm + '，你写的那个点我这边已经排上了，怕你来了干等。' + (alt ? '改到 ' + alt + ' 可以吗？' : '你说个点，我马上把位子给你留着。');
+  else s = nm + '，你写的 ' + a.time + ' 我手上正好压着一单，怕你等。' + (alt ? '挪到 ' + alt + ' 行吗？' : '你换个点，我给你留位子。');
+  copyText(s); toast('已复制，发给她');
+}
+function inboxErrText(e){
+  if (!navigator.onLine) return '这台手机现在没网';
+  const m = String((e && (e.message || e.err)) || '');
+  if (/Failed to fetch|NetworkError|network|load failed|fetch|timeout|abort/i.test(m)) return '网络这会儿不稳，没连上';
+  if (/401|403/.test(m)) return '收单那把令牌没权限了（找老板娘换一把）';
+  if (/404/.test(m)) return '收单仓库或目录找不到（找老板娘核一下仓库名）';
+  return m ? m.slice(0, 60) : '没连上';
+}
+function inboxErrBar(){
+  if (!inhReady() || !INBOX_ERR || !INBOX_ERR_AT || Date.now() - INBOX_ERR_AT > 24 * 3600 * 1000) return '';
+  const mins = Math.max(1, Math.round((Date.now() - INBOX_ERR_AT) / 60000));
+  const when = mins >= 60 ? Math.round(mins / 60) + ' 小时' : mins + ' 分钟';
+  if (!navigator.onLine){
+    return `<div class="card" style="background:#fdf6e9;border:1px solid #f0dfbc;padding:11px 13px" data-inbox-err="1">
+    <div style="font-size:12.5px;font-weight:700;color:#8a6118">这台手机现在没网</div>
+    <div style="font-size:11.5px;color:#8a6d3b;line-height:1.75;margin-top:3px">客人自己下的单还没收进来。联网以后开一下这个页，它自己会收，不用管。</div>
+    <button class="btn mini ghost" style="margin-top:8px" onclick="inboxNow()">现在有网了，收一下</button>
+  </div>`;
+  }
+  return `<div class="card" style="background:#fff3f3;border:1px solid #f3d2d2;padding:11px 13px" data-inbox-err="1">
+    <div style="font-size:12.5px;font-weight:700;color:#b3453f">客人自己下的单，这会儿收不进来</div>
+    <div style="font-size:11.5px;color:#8a5a56;line-height:1.75;margin-top:3px">${when}前试过一次没成功：${esc(INBOX_ERR)}<br>客人那边点「确认」照样会成功，但账本里看不到她。先点重收；还不行，让她微信发你一句，手工排上。</div>
+    <button class="btn mini" style="margin-top:8px" onclick="inboxNow()">再收一次</button>
+  </div>`;
+}
+function relayBar(){
+  if (!navigator.onLine) return '';
+  if (!inhReady() || RELAY_OK !== false || !RELAY_AT || Date.now() - RELAY_AT > 12 * 3600 * 1000) return '';
+  const mins = Math.max(1, Math.round((Date.now() - RELAY_AT) / 60000));
+  const when = mins >= 60 ? Math.round(mins / 60) + ' 小时' : mins + ' 分钟';
+  return `<div class="card" style="background:#fff6ec;border:1px solid #f3ddc2;padding:11px 13px" data-relay-bar="1">
+    <div style="font-size:12.5px;font-weight:700;color:#9a6524">客人那边递不进来了</div>
+    <div style="font-size:11.5px;color:#8a6a45;line-height:1.75;margin-top:3px">${when}前探过一次：${esc(RELAY_WHY)}。<br>她这会儿在预约页点「发送」会提示没发出去——让她把页面最后那句话发你微信，先手工记上；账本这边照常能记，只是收不到她点的那一下。</div>
+    <button class="btn mini" style="margin-top:8px" onclick="relayProbe()">再探一次</button>
+  </div>`;
 }
 function inboxBar(){
   if (!__inboxAt || Date.now() - __inboxAt > 3 * 3600 * 1000 || !(__inboxNew || __inboxLead)) return '';
@@ -6078,8 +6967,53 @@ function inboxBar(){
   </div>`;
 }
 
+/* 另一台手机（美甲师那台）记了账：每分钟、切回页面时自己拉一次，合并只加不删 */
+let __autoSyncBusy = false;
+function autoSync(silent){
+  if (typeof cloudReady !== 'function' || !cloudReady() || __autoSyncBusy) return;
+  __autoSyncBusy = true;
+  cloudPull().then(function(res){
+    if (!res || !res.obj) return;
+    const localAt = Number((db.settings || {}).cloudAt) || 0;
+    if (res.at > localAt + 1000){
+      const beforeN = (db.orders || []).length;
+      try { applyObj(res.obj, 'merge'); } catch(e){ return; }
+      LAST_MERGE = { at: res.at, ord: (db.orders || []).length - beforeN, cus: 0, when: Date.now() };
+      if (!silent) toast('另一台手机记了 ' + ((db.orders || []).length - beforeN) + ' 单，已经合进来');
+      render();
+      cloudPush(1);
+    }
+  }).catch(function(){}).then(function(){ __autoSyncBusy = false; });
+}
+
+/* 老账本里还写着「员工」的，进来先改一次口径：名单补齐成 1 号/2 号，
+   挂在「员工」名下的历史单和预约一起挪过去。只做一次，做完记 staffVer=2。 */
+function migrateStaffNames(){
+  try {
+    if (!db || !db.settings) return false;
+    if (Number(db.settings.staffVer) >= 2) return false;
+    const raw = String(db.settings.staff || '');
+    const parts = raw.split(/[,，、\s]+/).filter(Boolean);
+    if (parts.indexOf('员工') >= 0) {
+      const out = [];
+      parts.forEach(function(p){ out.push(p === '员工' ? '伟大的美甲师1号' : p); });
+      if (out.indexOf('伟大的美甲师2号') < 0 && out.length === 2 && out[1] === '伟大的美甲师1号') out.push('伟大的美甲师2号');
+      db.settings.staff = out.join(',');
+      let moved = 0;
+      (db.orders || []).forEach(function(o){ if (o.staff === '员工') { o.staff = '伟大的美甲师1号'; moved++; } });
+      (db.appointments || []).forEach(function(a){ if (a.staff === '员工') { a.staff = '伟大的美甲师1号'; moved++; } });
+      db.settings.staffVer = 2;
+      saveDB(true);
+      if (moved) { try { toast('名字改好了，' + moved + ' 条老记录归到伟大的美甲师1号'); } catch(e){} }
+      return true;
+    }
+    return false;
+  } catch(e) { return false; }
+}
+
 /* ========== 启动 ========== */
 function startApp(){
+  try { migrateStaffNames(); } catch(e){}
   kbAdapt();
   AWAY = awayScan();
   if (typeof cloudCheckOnOpen === 'function') setTimeout(cloudCheckOnOpen, 800);
@@ -6090,14 +7024,37 @@ function startApp(){
     window.addEventListener('online', () => { if (cloudReady() && CLOUD.pending) cloudPush(1); });
   }
   render();
+  /* 另一台手机的新单：每分钟对一次，切回页面也对一次 */
+  if (typeof cloudReady === 'function' && cloudReady()){
+    setTimeout(function(){ autoSync(true); }, 2500);
+    if (!window.__autoSyncT) window.__autoSyncT = setInterval(function(){ autoSync(true); }, 60000);
+    if (!window.__autoSyncVis){
+      window.__autoSyncVis = true;
+      document.addEventListener('visibilitychange', function(){ if (!document.hidden) autoSync(true); });
+      window.addEventListener('focus', function(){ autoSync(true); });
+    }
+  }
   if (typeof CFG_IMPORTED !== 'undefined' && CFG_IMPORTED) { toast('云端配置已导入，今天会自动存一份'); setTimeout(() => cloudPush(1), 1200); }
   /* 每天第一份自动备份：等页面画完再存，别抢首屏 */
   if (typeof autoBakRun === 'function') setTimeout(autoBakRun, 2200);
   /* 客人自己约的：开门先收一次，之后每 5 分钟看一眼 */
   if (typeof inboxScan === 'function' && inhReady()){
     setTimeout(() => { inboxScan(true); }, 2500);
-    if (!window.__inboxTimer) window.__inboxTimer = setInterval(() => { if (inhReady()) inboxScan(true); }, 5 * 60 * 1000);
+    if (!window.__inboxTimer) window.__inboxTimer = setInterval(() => { if (inhReady()) inboxScan(true); }, 60 * 1000);
   }
+  /* 手机切回这个页面、或在电脑上点回来时，立刻去收一次（后台被系统挂起时定时器不跑） */
+  if (typeof inboxScan === 'function' && !window.__inboxVis){
+    window.__inboxVis = true;
+    document.addEventListener('visibilitychange', function(){
+      if (!document.hidden && inhReady()) inboxScan(true);
+    });
+    window.addEventListener('focus', function(){
+      if (inhReady()) inboxScan(true);
+    });
+  }
+}
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')){
+  window.addEventListener('load', function(){ navigator.serviceWorker.register('sw.js').catch(function(){}); });
 }
 if (gateOK()) startApp(); else showLock();
 </script>
