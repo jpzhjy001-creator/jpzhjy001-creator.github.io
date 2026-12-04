@@ -16,13 +16,13 @@
 :root{
 --pink:#e89bb4;--deep:#c2687f;--bg:#fdf7f9;--card:#fff;
 --text:#3a2a31;--muted:#9b8791;--line:#f2e6ea;--green:#3fa87a;--amber:#dd9a2e;--red:#dd5470;
---kb:0px;
+--kb:0px;--sat:env(safe-area-inset-top,0px);
 }
 html,body{margin:0;padding:0}
 body{background:var(--bg);color:var(--text);font-size:15px;line-height:1.5;
 font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif}
-#app{max-width:600px;margin:0 auto;padding:70px 14px 96px}
-.topbar{position:fixed;top:0;left:0;right:0;height:56px;z-index:60;
+#app{max-width:600px;margin:0 auto;padding:calc(70px + var(--sat)) 14px 96px}
+.topbar{position:fixed;top:0;left:0;right:0;height:calc(56px + var(--sat));padding-top:var(--sat);z-index:60;
 background:rgba(253,247,249,.95);backdrop-filter:blur(12px);border-bottom:1px solid var(--line);
 display:flex;align-items:center;justify-content:center}
 .topbar .tt{font-weight:600;font-size:17px;letter-spacing:.5px}
@@ -99,7 +99,7 @@ background:rgba(58,42,49,.92);color:#fff;padding:10px 18px;border-radius:20px;fo
 opacity:0;transition:opacity .25s;pointer-events:none}
 .toast.on{opacity:1}
 /* 实时计量条 */
-.meter{position:fixed;top:58px;left:0;right:0;height:31px;z-index:55;
+.meter{position:fixed;top:calc(58px + var(--sat));left:0;right:0;height:31px;z-index:55;
 display:flex;align-items:center;justify-content:center;gap:11px;
 font-size:11.5px;letter-spacing:.2px;color:#a3869a;
 background:rgba(253,247,250,.9);
@@ -109,7 +109,7 @@ border-bottom:1px solid rgba(120,60,85,.05)}
 .meter i{width:1px;height:10px;background:#e9d5dd;display:block}
 /* 顶部导航与计量条：sticky 吸顶 */
 .topbar{position:sticky;top:0;left:auto;right:auto}
-.meter{position:sticky;top:58px}
+.meter{position:sticky;top:calc(58px + var(--sat))}
 #app{padding-top:16px}
 /* 近 14 天柱状 */
 .trend{display:flex;align-items:flex-end;gap:4px;height:118px;margin:2px 0 0}
@@ -134,7 +134,7 @@ body{
 
 /* 顶栏 */
 .topbar{
-  height:58px; background:rgba(255,255,255,.78);
+  height:calc(58px + var(--sat)); padding-top:var(--sat); background:rgba(255,255,255,.78);
   -webkit-backdrop-filter:saturate(180%) blur(20px); backdrop-filter:saturate(180%) blur(20px);
   border-bottom:1px solid rgba(120,60,85,.06);
   box-shadow:0 1px 0 rgba(255,255,255,.6) inset;
@@ -5760,7 +5760,7 @@ let BODY0 = '';
 function showLock(){
   if (!BODY0) BODY0 = document.body.innerHTML;
   document.body.innerHTML = `
-  <div style="min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;background:#fdf7f9">
+  <div style="min-height:100vh;min-height:100dvh;display:flex;align-items:center;justify-content:center;padding:24px;background:#fdf7f9">
     <div style="width:100%;max-width:340px;background:#fff;border:1px solid #f2e6ea;border-radius:18px;padding:22px 20px;box-shadow:0 10px 30px rgba(190,140,160,.12)">
       <div style="font-size:17px;font-weight:700;color:#3a2a31">野田美甲 · 门店管理</div>
       <div style="font-size:12px;color:#9b8791;margin-top:5px;line-height:1.7">这是店里的账本，先输口令</div>
