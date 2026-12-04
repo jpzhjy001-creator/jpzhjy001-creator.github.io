@@ -749,14 +749,11 @@ body{ padding-bottom:calc(var(--kb,0px) + 8px) }
     </div>
   </div>
 <div class="sec" id="mineWrap" style="display:none">
-    <h2>你约好的这一单</h2>
+    <h2 id="mineH2">你约好的这一单</h2>
     <div class="card" style="padding:14px 15px">
       <div id="mineTxt" style="font-size:13.5px;color:#5c5459;line-height:1.8"></div>
-      <div style="display:flex;gap:9px;margin-top:11px">
-        <button class="btn ghost" style="flex:1;font-size:12.5px;margin-top:0" onclick="moveMine()">改个时间</button>
-        <button class="btn ghost" style="flex:1;font-size:12.5px;margin-top:0" onclick="cancelMine()">不去了</button>
-      </div>
-      <div style="font-size:11.5px;color:#9a8790;line-height:1.7;margin-top:9px">改期、取消都不用打电话，点一下就告诉店里了；提前 4 小时说一声，不收任何费用。</div>
+      <div id="mineBtns" style="display:flex;gap:9px;margin-top:11px"></div>
+      <div id="mineNote" style="font-size:11.5px;color:#9a8790;line-height:1.7;margin-top:9px">改期、取消都不用打电话，点一下就告诉店里了；提前 4 小时说一声，不收任何费用。</div>
     </div>
   </div>
 <div class="sec" id="book">
@@ -1453,17 +1450,72 @@ var MY = null;
 try { MY = JSON.parse(localStorage.getItem(MYKEY) || 'null'); } catch(e){ MY = null; }
 function mineSave(o){ MY = o; try { localStorage.setItem(MYKEY, JSON.stringify(o)); } catch(e){} paintMine(); }
 function mineClear(){ MY = null; try { localStorage.removeItem(MYKEY); } catch(e){} paintMine(); }
+function navShop(){
+  var u = 'https://uri.amap.com/marker?position=118.592117,24.900945&name=' + encodeURIComponent('野田美甲') + '&src=web&coordinate=gaode';
+  window.open(u, '_blank');
+}
+function bookAgain(){
+  var b = $('book');
+  if (b && b.scrollIntoView) b.scrollIntoView({ behavior:'smooth', block:'start' });
+  toast('选个新时间，点「发送预约」就行');
+}
 function paintMine(){
-  var w = $('mineWrap'), t = $('mineTxt');
+  var w = $('mineWrap'), t = $('mineTxt'), btns = $('mineBtns'), note = $('mineNote');
   if (!w || !t) return;
   if (!MY || !MY.no || !MY.date){ w.style.display = 'none'; return; }
-  if (MY.date < ds(new Date())){ w.style.display = 'none'; return; }
   var d0 = new Date(MY.date + 'T' + (MY.time || '10:00') + ':00');
-  t.innerHTML = '<b style="color:#b5566f;font-size:14px">' + (d0.getMonth() + 1) + '月' + d0.getDate()
-    + '日 周' + '日一二三四五六'.charAt(d0.getDay()) + ' ' + (MY.time || '') + '</b>　' + (MY.service || '')
-    + '<br><span style="font-size:12px;color:#9a8790">预约号 ' + MY.no + ' · 到店报这个</span>';
+  if (isNaN(d0.getTime())){ w.style.display = 'none'; return; }
+  var now = new Date();
+  var t0 = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  var d0d = new Date(d0.getFullYear(), d0.getMonth(), d0.getDate());
+  var days = Math.round((d0d - t0) / 86400000);
+  var ms = d0 - now;
+  var gone = ms < -2 * 3600 * 1000;
+  var md = (d0.getMonth() + 1) + '月' + d0.getDate() + '日 周' + '日一二三四五六'.charAt(d0.getDay());
+  var hm = MY.time || '';
+  var head, st;
+  if (gone){
+    head = '<b style="color:#8a8790;font-size:14px">' + md + ' ' + hm + '</b>　' + (MY.service || '');
+    st = '这一单已经过去了';
+  } else if (days === 0){
+    head = '<b style="color:#b5566f;font-size:14px">今天 ' + hm + '</b>　' + (MY.service || '');
+    if (ms > 0 && ms < 3600000) st = '还有 ' + Math.max(1, Math.round(ms / 60000)) + ' 分钟，路上慢一点';
+    else if (ms >= 3600000){
+      var _h = Math.floor(ms / 3600000), _m = Math.round((ms % 3600000) / 60000);
+      if (_m === 60){ _h++; _m = 0; }
+      st = _h >= 10 ? ('还有 ' + _h + ' 小时') : ('还有 ' + _h + ' 小时' + (_m ? ' ' + _m + ' 分' : ''));
+    }
+    else st = '时间刚过一会儿，已经在路上就没事';
+  } else if (days === 1){
+    head = '<b style="color:#b5566f;font-size:14px">明天 ' + hm + '</b>　' + (MY.service || '');
+    st = '就是明天，别忘了';
+  } else {
+    head = '<b style="color:#b5566f;font-size:14px">' + md + ' ' + hm + '</b>　' + (MY.service || '');
+    st = '还有 ' + days + ' 天';
+  }
+  t.innerHTML = head + '<br><span style="font-size:12px;color:#9a8790">预约号 ' + MY.no + ' · 到店报这个' + (st ? '　·　' + st : '') + '</span>';
+  if (btns){
+    var bs = '';
+    var mk = function(txt, fn, bg){
+      return '<button class="btn' + (bg ? '' : ' ghost') + '" style="flex:1;font-size:12.5px;margin-top:0' + (bg ? ';background:' + bg : '') + '" onclick="' + fn + '">' + txt + '</button>';
+    };
+    if (gone){
+      bs = mk('再约一次', 'bookAgain()', 'linear-gradient(135deg,#e8a7bd,#d9849f)');
+    } else {
+      bs = mk('改个时间', 'moveMine()') + mk('不去了', 'cancelMine()') + mk('导航到店', 'navShop()');
+    }
+    btns.innerHTML = bs;
+  }
+  var h2 = $('mineH2');
+  if (h2) h2.textContent = gone ? '上次约的这一单' : '你约好的这一单';
+  if (note){
+    if (gone) note.textContent = '过期了不影响你再约：点「再约一次」，选个新时间就行。';
+    else if (days === 0 && ms > 0 && ms < 4 * 3600000) note.textContent = '今天这单快到了。真要改，已经不到 4 小时，跟店里说一声最稳妥，一般不收费。';
+    else note.textContent = '改期、取消都不用打电话，点一下就告诉店里了；提前 4 小时说一声，不收任何费用。';
+  }
   w.style.display = 'block';
 }
+
 function mvFace(on){
   var b = $('btnBook'), t = $('mvTip'), n = $('mvNo');
   if (b) b.textContent = on ? '确认改期' : '发送预约';
