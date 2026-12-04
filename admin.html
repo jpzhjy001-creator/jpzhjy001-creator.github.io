@@ -1999,7 +1999,10 @@ function toLead(cid){
   toast('已记进招生意向，明天出现在今日页');
 }
 function billFor(id, svc){
-  ui.bill = { cid:id, items:[], amount:'', pay:'微信', note:'' };
+  /* 手里还有别人的半单：先挂起来，别一声不响清掉 */
+  if (billHas(ui.bill) && ui.bill.cid !== id) holdPut(ui.bill);
+  const keep = (ui.bill && ui.bill.staff) || staffList()[0];
+  ui.bill = { cid:id, items:[], amount:'', pay:'微信', note:'', staff: keep, _at: 0 };
   const ci = svc ? svcIndexBy(svc) : -1;
   if (ci >= 0) ui.bill.items = [{ n: SERVICES[ci].n, p: SERVICES[ci].p }];
   closeModal(); go('bill');
@@ -2139,11 +2142,134 @@ function useCardNow(id){
 }
 
 /* ========== 开单 ========== */
+/* ===== 两个人轮流用一台手机开单：上一单没收不许被顶掉 ===== */
+const HOLD_KEY = 'yeda_bill_hold_v1', HOLD_MAX = 3, BILL_STALE_MIN = 25;
+function hmOf(ms){ const d = new Date(Number(ms) || Date.now()); const p = n => (n < 10 ? '0' : '') + n;
+  return p(d.getHours()) + ':' + p(d.getMinutes()); }
+function billItemsWord(b){ const it = (b && b.items) || [];
+  const s = it.map(i => i && i.n).filter(Boolean).join('、');
+  return s.length > 24 ? s.slice(0, 24) + '…' : (s || '还没选项目'); }
+function billMoneyNow(b){
+  const auto = ((b && b.items) || []).reduce((x, i) => x + Number((i && i.p) || 0), 0);
+  const v = (b && b.amount !== '' && b.amount !== undefined && b.amount !== null) ? Number(b.amount) : auto;
+  return Math.max(0, Number(v) || 0); }
+function billHas(b){ if (!b) return false;
+  return !!(b.cid || (b.items || []).length || (b.amount !== '' && b.amount !== undefined && b.amount !== null) || b.note); }
+function billWho(b){
+  if (!b) return '客人';
+  if (b.cid === 'new'){ const el = $('#b_name'); return ((el && el.value.trim()) || b._nm || '新客人'); }
+  const c = (db.customers || []).find(x => x.id === b.cid);
+  return (c && c.name) || '还没选客人';
+}
+function billSig(b){ return JSON.stringify([b && b.cid, ((b && b.items) || []).map(i => (i.n || '') + '|' + (i.p || 0)).join(','), b && b.amount]); }
+function holdGet(){
+  try { const a = JSON.parse(localStorage.getItem(HOLD_KEY) || '[]');
+    return Array.isArray(a) ? a.filter(x => x && billHas(x)) : []; } catch(e){ return []; } }
+function holdSave(list){ try { localStorage.setItem(HOLD_KEY, JSON.stringify((list || []).slice(0, HOLD_MAX))); } catch(e){} }
+function holdPut(b){
+  if (!billHas(b)) return false;
+  const rec = JSON.parse(JSON.stringify(b));
+  rec._at = Number(b._at) || Date.now();
+  if (rec.cid === 'new') rec._nm = billWho(b);
+  const list = holdGet().filter(x => billSig(x) !== billSig(rec));
+  list.unshift(rec); holdSave(list);
+  return true;
+}
+function holdTake(i){
+  const list = holdGet(), rec = list[i];
+  if (!rec){ toast('这单已经不在了'); return; }
+  if (billHas(ui.bill)) holdPut(ui.bill);
+  holdSave(holdGet().filter(x => billSig(x) !== billSig(rec)));
+  ui.bill = rec;
+  if (!ui.bill.staff) ui.bill.staff = staffList()[0];
+  go('bill');
+  toast('把「' + billWho(rec) + '」这单接回来了，接着收就行');
+}
+function holdDrop(i){
+  const list = holdGet(), rec = list[i];
+  if (!rec) return;
+  list.splice(i, 1); holdSave(list); render();
+  toast('丢开了：' + billWho(rec) + ' 那一单');
+}
+function holdClear(){ holdSave([]); render(); toast('挂着的单都丢开了'); }
+function holdBar(){
+  const list = holdGet();
+  if (!list.length) return '';
+  return '<div class="card" style="margin-bottom:12px;border-color:#f0dcc4;background:#fffaf1">'
+    + '<div style="font-size:13px;font-weight:700;color:#8a6118">还有 ' + list.length + ' 单挂着没收</div>'
+    + '<div style="font-size:11.5px;color:#8a7a5e;line-height:1.8;margin-top:4px">刚才换人、换客的时候先放这儿的，不会丢，也不占现在这一单。</div>'
+    + list.map((b, i) => '<div style="margin-top:9px;padding:9px 11px;background:#fff;border:1px solid #f2e5cf;border-radius:10px">'
+        + '<div style="font-size:12.5px;font-weight:600">' + esc(billWho(b)) + ' · ' + esc(billItemsWord(b)) + ' · ¥' + money(billMoneyNow(b)) + '</div>'
+        + '<div style="font-size:11px;color:#9c8a6c;margin-top:3px">' + esc(b.staff || '没标谁做的') + ' · ' + hmOf(b._at) + ' 挂上的</div>'
+        + '<div style="display:flex;gap:8px;margin-top:7px">'
+          + '<button class="btn mini" style="background:#c99a4e" onclick="holdTake(' + i + ')">接着收这单</button>'
+          + '<button class="btn mini ghost" onclick="holdDrop(' + i + ')">这单不做了</button>'
+        + '</div></div>').join('')
+    + '</div>';
+}
+function billTopBar(){
+  const b = ui.bill;
+  if (!billHas(b)) return '';
+  const n = (b.items || []).length;
+  return '<div style="margin-bottom:12px;padding:11px 13px;background:#fdf3f6;border:1px solid #f2dae2;border-radius:12px">'
+    + '<div style="font-size:13px;color:#8a6f7a">这一单记给</div>'
+    + '<div style="font-size:17px;font-weight:700;color:#b5566f;margin-top:2px">' + esc(billWho(b)) + '</div>'
+    + '<div style="font-size:11.5px;color:#8a6f7a;margin-top:4px">' + (n ? n + ' 项 · ' : '') + '¥' + money(billMoneyNow(b))
+    + ' · ' + esc(b.staff || staffList()[0] || '') + ' 做的</div>'
+    + '<div style="font-size:11px;color:#a08d95;margin-top:3px">给谁收钱、谁做的，先看一眼这里对不对。</div>'
+    + '</div>';
+}
+function billStaleBar(){
+  const b = ui.bill;
+  if (!billHas(b) || !b._at) return '';
+  const min = Math.round((Date.now() - Number(b._at)) / 60000);
+  if (min < BILL_STALE_MIN) return '';
+  return '<div style="margin-bottom:12px;padding:10px 13px;background:#fff8e8;border:1px solid #f5e3bd;border-radius:12px;font-size:11.5px;line-height:1.8;color:#8a6118">'
+    + '这一单从 <b>' + hmOf(b._at) + '</b> 挂到现在（' + min + ' 分钟）还没收 —— 是不是换人了，或者其实是另一位客人？<br>'
+    + '记错了就换下客户；不想做了点下面。'
+    + '<div style="margin-top:7px"><button class="btn mini ghost" style="color:#8a6118;border-color:#f0dcb4" onclick="billReset()">这一单不做了，重新开</button></div>'
+    + '</div>';
+}
+function billReset(){
+  const keep = ui.bill.staff || staffList()[0];
+  ui.bill = { cid:'', items:[], amount:'', pay:'微信', note:'', staff: keep, _at: 0 };
+  render(); toast('清空了，重新开一单');
+}
 function setBillCust(v){
+  const b = ui.bill;
+  if (b.cid && v !== b.cid && (b.items || []).length){ billSwitchAsk(v); return; }
+  applyBillCust(v);
+}
+function applyBillCust(v){
   ui.bill.cid = v;
+  if (v !== 'new') delete ui.bill._nm;
+  if (billHas(ui.bill) && !ui.bill._at) ui.bill._at = Date.now();
   const box = $('#billNew');
   if (box) box.innerHTML = (v === 'new') ? newCustInputs() : '';
+  render();
 }
+function billSwitchAsk(v){
+  const b = ui.bill;
+  $('#modal').innerHTML = `
+  <div class="modal" onclick="if(event.target===this)closeModal()">
+    <div class="sheet">
+      <div class="hd"><div style="font-size:17px;font-weight:600">这一单已经选了项目</div><div class="x" onclick="closeModal()">✕</div></div>
+      <div class="hint" style="margin-bottom:4px">现在这单是「${esc(billWho(b))}」的 ${(b.items||[]).length} 项，合计 ¥${money(billMoneyNow(b))}。</div>
+      <button class="btn" style="margin-top:12px" onclick="billSwitchKeep('${esc(v)}')">这些项目就是新客人的（换人）</button>
+      <button class="btn ghost" style="margin-top:8px" onclick="billSwitchHold('${esc(v)}')">上一单先挂起来，这单重选</button>
+      <button class="btn ghost" style="margin-top:8px" onclick="closeModal()">先不换</button>
+    </div>
+  </div>`;
+}
+function billSwitchKeep(v){ closeModal(); applyBillCust(v); toast('项目留着，这单记给「' + billWho(ui.bill) + '」'); }
+function billSwitchHold(v){
+  holdPut(ui.bill);
+  const keep = ui.bill.staff || staffList()[0];
+  ui.bill = { cid:'', items:[], amount:'', pay:'微信', note:'', staff: keep, _at: 0 };
+  closeModal(); applyBillCust(v);
+  toast('上一单挂起来了，收完这单再接');
+}
+function billTouch(){ if (billHas(ui.bill) && !ui.bill._at) ui.bill._at = Date.now(); }
 function newCustInputs(){
   return `
   <div class="row" style="margin-top:10px">
@@ -2152,6 +2278,7 @@ function newCustInputs(){
   </div>`;
 }
 function toggleItem(i){
+  billTouch();
   const idx = ui.bill.items.findIndex(x => x.n === SERVICES[i].n);
   if (idx >= 0) ui.bill.items.splice(idx,1);
   else ui.bill.items.push({ n: SERVICES[i].n, p: SERVICES[i].p });
@@ -2168,6 +2295,7 @@ function chipsHTML(){
   return preset + custom + `<span class="chip" style="border-style:dashed;color:var(--deep)" onclick="addCustomItem()">＋ 自定义</span>`;
 }
 function addCustomItem(){
+  billTouch();
   const n = prompt('项目名称（比如：贴钻、脚甲护理、卡通手绘）');
   if (!n) return;
   const p = prompt('价格（元）', '0');
@@ -2257,6 +2385,7 @@ function viewBill(){
     </div>` : '';
   return `
   <div class="h2">开单收款</div>
+  ${holdBar()}${billTopBar()}${billStaleBar()}
   <div class="card">
     <label class="lb">客户</label>
     <select class="inp" onchange="setBillCust(this.value)">${opts}</select>
@@ -2429,7 +2558,7 @@ function submitBill(){
   saveDB();
   /* 谁做的这一单留在原地：两个人轮流开单，不该每单都被记成老板娘 */
   const keepStaff = b.staff || staffList()[0] || '老板娘';
-  ui.bill = { cid:'', items:[], amount:'', pay:'微信', note:'', staff: keepStaff };
+  ui.bill = { cid:'', items:[], amount:'', pay:'微信', note:'', staff: keepStaff, _at: 0 };
   toast(useCard
     ? ('用卡扣了 1 次，' + (useCard.name||'次卡') + ' 还剩 ' + cardLeftAfter + ' 次' + (amount > 0 ? '；另外收了 ¥' + money(amount) : '，这单不用再收钱'))
     : ('已收款 ¥' + money(amount)));
