@@ -1824,6 +1824,13 @@ function openCustomer(id, draft){
 function phoneKey(ph){ let k = String(ph==null?'':ph).replace(/[^0-9]/g, '');
   if (k.length === 13 && k.slice(0,2) === '86') k = k.slice(2);   /* 存成 +86 或 86 开头的也算同一个号 */
   return k; }
+/* 两个手机号是不是同一个人：空格、横杠、+86 都不算差别；太短的（少于 7 位）只认完全一样，免得空号互撞 */
+function samePhone(a, b){
+  const ka = phoneKey(a), kb = phoneKey(b);
+  if (!ka || !kb) return false;
+  if (ka.length < 7 || kb.length < 7) return String(a).trim() === String(b).trim();
+  return ka === kb;
+}
 function phoneMatches(ph){
   const k = phoneKey(ph);
   if (k.length < 7) return [];
@@ -2086,7 +2093,7 @@ function saveAlumniRef(sid){
   const on = box ? Array.from(box.children).find(x => x.classList.contains('on')) : null;
   if (!name) { toast('至少填叫什么'); return; }
   db.leads = db.leads || [];
-  if (phone && db.leads.some(l => l.phone && l.phone === phone)) { toast('这个人已经在意向名单里了'); return; }
+  if (phone && db.leads.some(l => samePhone(l.phone, phone))) { toast('这个人已经在意向名单里了'); return; }
   db.leads.push({ id: uid(), name, phone, course: on ? on.textContent.trim() : '全科班',
     source:'校友介绍', refBy: sid, stage:'咨询',
     note:(s ? s.name : '') + ' 介绍来的',
@@ -2134,7 +2141,7 @@ function refSave(id){
   const name = ($('#rf_name') ? $('#rf_name').value.trim() : '');
   const phone = ($('#rf_phone') ? $('#rf_phone').value.trim() : '');
   if (!name) { toast('至少填怎么称呼'); return; }
-  if (phone && db.customers.some(x => x.phone && x.phone === phone)) { toast('这个手机号已经在客户名单里了'); return; }
+  if (phone && db.customers.some(x => samePhone(x.phone, phone))) { toast('这个手机号已经在客户名单里了'); return; }
   if (phone && db.customers.some(x => x.name === name && !x.phone)) { }
   db.customers.push({ id: uid(), name, phone, shape: '', color: '', source: '老客介绍',
     pref: '', note: (c.name || '') + ' 带来的朋友', birthday: '', balance: 0,
@@ -2148,7 +2155,7 @@ function toLead(cid){
   const c = db.customers.find(x => x.id === cid);
   if (!c) { toast('先保存客户'); return; }
   db.leads = db.leads || [];
-  if (c.phone && db.leads.some(l => l.phone && l.phone === c.phone)){
+  if (c.phone && db.leads.some(l => samePhone(l.phone, c.phone))){
     toast('她已经在招生意向里了'); return;
   }
   db.leads.push({ id: uid(), name: c.name, phone: c.phone, course:'美甲培训',
@@ -3083,7 +3090,10 @@ function viewTrain(){
   const t = TODAY(), m = t.slice(0,7);
   const ss = db.students || [];
   const leads = db.leads || [];
-  const reading = ss.filter(s => s.status === '在读' && stuDay(s) < stuTotal(s)).length;
+  /* 卡上挂着「在读」的都算在读：最后一天上满、还没点结业的那位也算，
+     不然明明人还没结业，首页却写「在读 0 人」，看着像人不见了 */
+  const reading = ss.filter(s => s.status === '在读').length;
+  const waitGrad = ss.filter(s => s.status === '在读' && stuDay(s) >= stuTotal(s)).length;
   const mNew = ss.filter(s => (s.start || '').slice(0,7) === m && s.status !== '退学' && s.status !== '待开课').length;
   const pending = ss.filter(s => s.status === '待开课').length;
   const mFee = trainMonth(m).net;
@@ -3179,7 +3189,7 @@ function viewTrain(){
 
   return `
   <div class="grid3">
-    <div class="stat"><div class="v pink">${reading}</div><div class="k">在读学员</div></div>
+    <div class="stat"><div class="v pink">${reading}</div><div class="k">在读学员</div>${waitGrad ? `<div style="font-size:10.5px;color:#b5566f;margin-top:3px">${waitGrad} 位上满待结业</div>` : ''}</div>
     <div class="stat"><div class="v">${mNew}</div><div class="k">本月新招</div></div>
     <div class="stat"><div class="v green">${money(mFee)}</div><div class="k">本月培训收款</div></div>
   </div>
@@ -3517,13 +3527,13 @@ function openConvert(id){
   const l = db.leads.find(x => x.id === id);
   if (!l) return;
   if (l.studentId) { toast('她已经是学员了'); return; }
-  const dup = (db.students||[]).find(x => l.phone && x.phone && x.phone === l.phone);
+  const dup = (db.students||[]).find(x => samePhone(x.phone, l.phone));
   const tc = Math.max(0, Number(l.trialFee) || 0);
   $('#modal').innerHTML = `
   <div class="modal" onclick="if(event.target===this)closeModal()">
     <div class="sheet">
       <div class="hd"><div style="font-size:17px;font-weight:600">转成学员</div><div class="x" onclick="closeModal()">✕</div></div>
-      ${dup ? `<div style="padding:10px 12px;background:#fff5f5;border:1px solid #f6dada;border-radius:11px;font-size:12px;color:#a04b45;margin-bottom:10px">手机号跟学员「${esc(dup.name)}」一样，可能是同一个人，先确认一下。</div>` : ''}
+      ${dup ? `<div style="padding:10px 12px;background:#fff5f5;border:1px solid #f6dada;border-radius:11px;font-size:12px;color:#a04b45;margin-bottom:10px">手机号跟学员「${esc(dup.name)}」一样，可能是同一个人${dup.status === '退学' ? '（她之前退过学）' : dup.status === '待开课' ? '（她已交定金、还没开课）' : dup.status === '结业' ? '（她已经结业了）' : ''}，先确认一下。</div>` : ''}
       <div class="row">
         <div><label class="lb">姓名</label><input class="inp" id="cv_name" value="${esc(l.name||'')}"></div>
         <div><label class="lb">手机</label><input class="inp" id="cv_phone" type="tel" value="${esc(l.phone||'')}"></div>
@@ -4642,9 +4652,9 @@ function importLeadText(t){
   if (!name) name = (t.match(/(?:姓名|称呼)[:：]\s*([^\n\r，,。]{1,10})/) || [])[1] || '';
   const raw = String(t).replace(/\s+/g, ' ').trim();
   if (!name) { toast('没认出称呼，点「+ 意向」手动记一下'); return; }
-  const dup = (db.leads || []).find(l => (phone && l.phone === phone) || l.name === name);
+  const dup = (db.leads || []).find(l => (phone && samePhone(l.phone, phone)) || l.name === name);
   if (dup) { toast(name + ' 已经在名单里了（现在：' + (dup.stage || '咨询') + '），到培训页看一眼就行'); return; }
-  if (phone && (db.students || []).some(s => s.phone === phone)) { toast(name + ' 已经是学员了，不用再记意向'); return; }
+  if (phone && (db.students || []).some(s => samePhone(s.phone, phone))) { toast(name + ' 已经是学员了，不用再记意向'); return; }
   const course = /强化/.test(t) ? '基础强化班' : (/速成/.test(t) ? '速成班' : '全科班');
   let source = '其他';
   if (/小红书/.test(t)) source = '小红书';
@@ -4671,7 +4681,7 @@ function clearStale(){
   if (!confirm('把 ' + stale.length + ' 单 7 天前的预约标为「未到店」？\n记录会留着，只是不再挂在首页。')) return;
   stale.forEach(a => {
     a.status = '未到店';
-    const c = db.customers.find(x => x.id === a.cid) || db.customers.find(x => x.phone && x.phone === a.phone);
+    const c = db.customers.find(x => x.id === a.cid) || db.customers.find(x => samePhone(x.phone, a.phone));
     if (c) c.noshow = (c.noshow || 0) + 1;
   });
   saveDB(); render();
@@ -4681,7 +4691,7 @@ function markNoShow(id){
   const a = db.appointments.find(x => x.id === id);
   if (!a) return;
   a.status = '未到店';
-  const c = db.customers.find(x => x.id === a.cid) || db.customers.find(x => x.phone && x.phone === a.phone);
+  const c = db.customers.find(x => x.id === a.cid) || db.customers.find(x => samePhone(x.phone, a.phone));
   if (c) c.noshow = (c.noshow || 0) + 1;
   saveDB(); render();
   toast(a.name + ' 记了一次爽约' + (c && c.noshow >= 2 ? '，已经 ' + c.noshow + ' 次，下次收 50 定金' : ''));
@@ -6556,7 +6566,7 @@ function inboxTake(rec){
                        db.customers.find(x => (x.name + String(x.phone || '').slice(-4)) === refN)) : null;
   if (rec.kind === 'lead'){
     db.leads = db.leads || [];
-    if (db.leads.some(l => (phone && l.phone === phone) || l.name === name)) return 'dup';
+    if (db.leads.some(l => (phone && samePhone(l.phone, phone)) || l.name === name)) return 'dup';
     db.leads.push({ id: uid(), name, phone, course: rec.course || '全科班', stage:'咨询',
       source: refC ? '老客介绍' : '扫码自己问的',
       note: (refC ? refC.name + ' 带来的朋友' : '') + (rec.when ? (refC ? ' ｜ ' : '') + '想 ' + rec.when + ' 开始' : ''),
@@ -6567,8 +6577,8 @@ function inboxTake(rec){
   const date = String(rec.date || ''), time = String(rec.time || '').slice(0, 5);
   if (!/^\d{4}-\d\d-\d\d$/.test(date) || !time) return 'bad';
   if (rec.no && db.appointments.some(a => a.no === rec.no)) return 'dup';
-  if (phone && db.appointments.some(a => a.date === date && a.time === time && a.phone === phone)) return 'dup';
-  let c = phone ? db.customers.find(x => x.phone === phone) : null;
+  if (phone && db.appointments.some(a => a.date === date && a.time === time && samePhone(a.phone, phone))) return 'dup';
+  let c = phone ? db.customers.find(x => samePhone(x.phone, phone)) : null;
   if (!c) c = db.customers.find(x => x.name === name);
   if (!c){
     c = { id: uid(), name, phone, shape:'', color:'', source: refC ? '老客介绍' : '扫码自约',
