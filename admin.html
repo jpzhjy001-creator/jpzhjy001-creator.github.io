@@ -6170,13 +6170,25 @@ function inboxTake(rec){
 const NOTI_KEY = 'yeda_noti_v1';
 const NOTI_OK_KEY = 'yeda_noti_ok_v1';
 const WX_OK_KEY = 'yeda_wx_ok_v1';
-function notiSupported(){ try { return typeof Notification !== 'undefined' && location.protocol !== 'file:'; } catch(e){ return false; } }
+function isIOS(){ try { const ua = navigator.userAgent || ''; return /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/i.test(ua) && (navigator.maxTouchPoints || 0) > 1); } catch(e){ return false; } }
+function isStandalone(){ try { return (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true; } catch(e){ return false; } }
+/* 手机为什么开不了通知：'' = 能用；ios-install = iPhone 还在浏览器里；file = 本地文件；none = 这机器不支持 */
+function notiWhy(){
+  try {
+    if (location.protocol === 'file:') return 'file';
+    if (typeof Notification === 'undefined') return 'none';
+    if (isIOS() && !isStandalone()) return 'ios-install';
+    return '';
+  } catch(e){ return 'none'; }
+}
+function notiSupported(){ return notiWhy() === ''; }
 function notiPerm(){
   if (!notiSupported()) return 'unsupported';
   try { return Notification.permission; } catch(e){ return 'unsupported'; }
 }
 function notiAsk(){
-  if (!notiSupported()){ toast('先照提示「添加到主屏幕」装到桌面，再开通知'); return; }
+  if (notiWhy() === 'ios-install'){ toast('iPhone：先点「分享」→「添加到主屏幕」，从桌面图标进来才能开通知'); return; }
+  if (!notiSupported()){ toast('这台设备开不了网页通知，先照提示装到桌面再试'); return; }
   if (notiPerm() === 'granted'){ toast('通知已经开着'); return; }
   try {
     Promise.resolve(Notification.requestPermission()).then(function(p){
@@ -6190,9 +6202,20 @@ function notiAsk(){
 function notiNo(){ try { localStorage.setItem(NOTI_KEY + '_no', '1'); } catch(e){} if (ui) render(); }
 function notiShow(t, b, key){
   if (notiPerm() !== 'granted') return false;
+  const opt = { body: b, icon: 'icon-192.png', badge: 'icon-192.png',
+    tag: key || 'yeda-inbox', renotify: true };
+  /* iPhone／iPad：系统不认页面里直接 new Notification()，只有 Service Worker 那条路才弹得出来 */
+  if (isIOS() && navigator.serviceWorker && navigator.serviceWorker.ready){
+    try {
+      navigator.serviceWorker.ready
+        .then(function(reg){ return reg.showNotification(t, opt); })
+        .then(function(){ try { localStorage.setItem(NOTI_OK_KEY, String(Date.now())); } catch(e){} if (ui) render(); })
+        .catch(function(){});
+      return true;
+    } catch(e){}
+  }
   try {
-    const n = new Notification(t, { body: b, icon: 'icon-192.png', badge: 'icon-192.png',
-      tag: key || 'yeda-inbox', renotify: true });
+    const n = new Notification(t, opt);
     n.onclick = function(){ try { window.focus(); } catch(e){} try { n.close(); } catch(e){} };
     setTimeout(function(){ try { n.close(); } catch(e){} }, 30000);
     try { localStorage.setItem(NOTI_OK_KEY, String(Date.now())); } catch(e){}
@@ -6276,7 +6299,7 @@ function pwaHint(){
     if (standalone) return '';
     const ios = /iPhone|iPad|iPod/i.test(ua);
     const tip = ios
-      ? '点页面下方「分享」（方框加箭头）→「添加到主屏幕」，桌面就有个图标，以后一点就进，不用再输网址。'
+      ? '点页面下方「分享」（方框加箭头）→「添加到主屏幕」。加好以后从这个图标进去，客人下单才会弹通知；只留在浏览器里，iPhone 是不让网页弹通知的。'
       : '点右上角「⋮」→「添加到主屏幕 / 安装应用」，桌面就有个图标，以后一点就进。';
     return `<div class="card" style="background:#eef7ff;border:1px solid #cfe6f8;padding:11px 13px" data-pwa-hint="1">
       <div style="font-size:12.5px;font-weight:700;color:#2f6b96">把它放到手机桌面</div>
@@ -6411,7 +6434,8 @@ function tsWord(t){
   return p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + hm;
 }
 function notiTest(){
-  if (!notiSupported()){ toast('这台手机开不了网页通知，先把页面添加到主屏幕再用'); return; }
+  if (notiWhy() === 'ios-install'){ toast('iPhone：通知只在桌面图标里能开，先「分享」→「添加到主屏幕」'); return; }
+  if (!notiSupported()){ toast('这台设备开不了网页通知，先把页面添加到主屏幕再用'); return; }
   if (notiPerm() !== 'granted'){ notiAsk(); return; }
   const ok = notiShow('野田美甲 · 试一条', '客人一约就这样：叮一声、弹这条。看到了就说明没问题。', 'yeda-test-' + Date.now());
   notiBuzz();
@@ -6451,6 +6475,8 @@ function remindBar(){
   }
   const bits = [];
   if (notiOn) bits.push(last.noti ? ('手机 ' + tsWord(last.noti) + ' 响过') : '手机还没试过');
+  if (!notiOn && isIOS() && !isStandalone()) bits.push('手机通知要先加到桌面');
+  if (!wxOn) bits.push('微信还没接上');
   if (wxOn) bits.push(last.wx ? ('微信 ' + tsWord(last.wx) + ' 收到过') : '微信还没试过');
   return `<div class="card" style="background:#fbfaff;border:1px solid #e6e2f4;padding:9px 12px" data-remind-bar="1">
     <div style="font-size:11.5px;color:#6d6491;line-height:1.7">${esc(bits.join('；'))}</div>
