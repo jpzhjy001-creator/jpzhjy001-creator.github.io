@@ -726,6 +726,16 @@ function saveFailBar(){
 function cloudWarnBar(){
   try {
     if (!cloudReady()) return '';
+    if (!navigator.onLine){
+      return `<div class="card" style="background:#fdf6e9;border:1px solid #f0dfbc">
+      <div style="font-weight:700;font-size:13.5px;color:#8a6118">这台手机现在没网</div>
+      <div style="font-size:11.5px;line-height:1.8;color:#8a6d3b;margin-top:4px">单子照样能开，都存在这台手机里。等有网了会自己补到云端，不用管它。</div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-top:9px">
+        <button class="btn mini" style="width:100%;margin:0;padding:9px 2px;font-size:11.5px" onclick="cloudNow()">现在有网了，重试</button>
+        <button class="btn mini ghost" style="width:100%;margin:0;padding:9px 2px;font-size:11.5px" onclick="exportJSON()">先导一份留着</button>
+      </div>
+    </div>`;
+    }
     if (!(CLOUD_STATE && CLOUD_STATE.bad)) return '';
     const msg = CLOUD_STATE.msg || '没连上云端';
     const when = CLOUD.lastOk ? ('上次存上：' + new Date(CLOUD.lastOk).toLocaleString('zh-CN')) : '这台手机还一次都没存上过';
@@ -5989,7 +5999,8 @@ function cloudErrText(e){
   if (s === 404) return '找不到这个仓库或文件，仓库名是不是写错了';
   if (s === 422) return '仓库暂时没接住这份写入，等会儿自动再试';
   if (!navigator.onLine) return '这台手机现在没联网，等有网自动补';
-  return '没连上云端（' + ((e && e.message) || '网络') + '）';
+  if (/Failed to fetch|NetworkError|load failed|fetch/i.test(String((e && e.message) || ''))) return '网络这会儿不稳，等会儿自动再试';
+  return '没连上云端（' + String((e && e.message) || '网络').slice(0, 50) + '）';
 }
 function cloudPermBad(e){ const s = e && Number(e.status); return s === 401 || s === 403 || s === 404; }
 function cloudFail(e){
@@ -6563,7 +6574,7 @@ function wxPush(title, body){
     }
     return ok;
   })).catch(e => {
-    WX_ERR = '微信没发出去（' + (e && e.message ? e.message : '网络不通') + '）';
+    WX_ERR = '微信没发出去（' + inboxErrText(e) + '）';
     WX_ERR_AT = Date.now();
     return false;
   });
@@ -6704,7 +6715,7 @@ function relayProbe(){
     }))
     .catch(e => {
       RELAY_OK = false;
-      RELAY_WHY = '这台手机连不上通道（' + (e && e.message ? e.message : '网络不通') + '）';
+      RELAY_WHY = navigator.onLine ? ('通道这会儿没连上（' + inboxErrText(e) + '）') : '这台手机现在没网';
       RELAY_AT = Date.now();
     })
     .then(() => { __relayBusy = false; if (ui) render(); return RELAY_OK; });
@@ -6771,7 +6782,7 @@ function inboxScan(auto){
     if (ui && ui.tab === 'report') render();
     return tag;
   }).catch(e => {
-    INBOX_ERR = (e && e.message ? e.message : '网络不通'); INBOX_ERR_AT = Date.now();
+    INBOX_ERR = inboxErrText(e); INBOX_ERR_AT = Date.now();
     INBOX_STATE = { at:0, n:0, lead:0, msg:'收单失败：' + INBOX_ERR };
     if (ui) render();
     return { n:0, lead:0 };
@@ -6830,10 +6841,25 @@ function copyFitAsk(id){
   else s = nm + '，你写的 ' + a.time + ' 我手上正好压着一单，怕你等。' + (alt ? '挪到 ' + alt + ' 行吗？' : '你换个点，我给你留位子。');
   copyText(s); toast('已复制，发给她');
 }
+function inboxErrText(e){
+  if (!navigator.onLine) return '这台手机现在没网';
+  const m = String((e && (e.message || e.err)) || '');
+  if (/Failed to fetch|NetworkError|network|load failed|fetch|timeout|abort/i.test(m)) return '网络这会儿不稳，没连上';
+  if (/401|403/.test(m)) return '收单那把令牌没权限了（找老板娘换一把）';
+  if (/404/.test(m)) return '收单仓库或目录找不到（找老板娘核一下仓库名）';
+  return m ? m.slice(0, 60) : '没连上';
+}
 function inboxErrBar(){
   if (!inhReady() || !INBOX_ERR || !INBOX_ERR_AT || Date.now() - INBOX_ERR_AT > 24 * 3600 * 1000) return '';
   const mins = Math.max(1, Math.round((Date.now() - INBOX_ERR_AT) / 60000));
   const when = mins >= 60 ? Math.round(mins / 60) + ' 小时' : mins + ' 分钟';
+  if (!navigator.onLine){
+    return `<div class="card" style="background:#fdf6e9;border:1px solid #f0dfbc;padding:11px 13px" data-inbox-err="1">
+    <div style="font-size:12.5px;font-weight:700;color:#8a6118">这台手机现在没网</div>
+    <div style="font-size:11.5px;color:#8a6d3b;line-height:1.75;margin-top:3px">客人自己下的单还没收进来。联网以后开一下这个页，它自己会收，不用管。</div>
+    <button class="btn mini ghost" style="margin-top:8px" onclick="inboxNow()">现在有网了，收一下</button>
+  </div>`;
+  }
   return `<div class="card" style="background:#fff3f3;border:1px solid #f3d2d2;padding:11px 13px" data-inbox-err="1">
     <div style="font-size:12.5px;font-weight:700;color:#b3453f">客人自己下的单，这会儿收不进来</div>
     <div style="font-size:11.5px;color:#8a5a56;line-height:1.75;margin-top:3px">${when}前试过一次没成功：${esc(INBOX_ERR)}<br>客人那边点「确认」照样会成功，但账本里看不到她。先点重收；还不行，让她微信发你一句，手工排上。</div>
@@ -6841,6 +6867,7 @@ function inboxErrBar(){
   </div>`;
 }
 function relayBar(){
+  if (!navigator.onLine) return '';
   if (!inhReady() || RELAY_OK !== false || !RELAY_AT || Date.now() - RELAY_AT > 12 * 3600 * 1000) return '';
   const mins = Math.max(1, Math.round((Date.now() - RELAY_AT) / 60000));
   const when = mins >= 60 ? Math.round(mins / 60) + ' 小时' : mins + ' 分钟';
@@ -6947,7 +6974,7 @@ function startApp(){
     });
   }
 }
-if ('serviceWorker' in navigator && location.protocol === 'https:'){
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')){
   window.addEventListener('load', function(){ navigator.serviceWorker.register('sw.js').catch(function(){}); });
 }
 if (gateOK()) startApp(); else showLock();
