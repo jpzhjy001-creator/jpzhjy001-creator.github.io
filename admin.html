@@ -5479,6 +5479,15 @@ function mergeDB(inObj){
   return { ord: ordAdded, cus: cusAdded, ap: apAdded, tr: trAdded, ordSkip, cusSkip, ordDrop };
 }
 /* 合并后按订单和充值把客户的次数、金额、余额重算一遍，避免两边数不一致 */
+/* 日期是不是真的一天：2026-02-30、2026-13-05 这种「格式对、日子不存在」的也得抓出来，
+   不然它既进不了当月报表，又不像坏日期，钱就凭空没了。 */
+function isRealDate(s){
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s==null?'':s));
+  if (!m) return false;
+  const y = +m[1], mo = +m[2], d = +m[3];
+  if (y < 2015 || y > 2100 || mo < 1 || mo > 12 || d < 1) return false;
+  return d <= new Date(y, mo, 0).getDate();
+}
 /* 账本自检：跑久了会不会「客户那边写着 8 次，单子只有 7 张」这种对不上。
    只报告 + 能安全重算的一键重算，绝不猜着改金额。 */
 function ledgerCalc(){
@@ -5494,10 +5503,12 @@ function ledgerCalc(){
     if (o.id) { if (orderIds[o.id]) { if (dupIds.indexOf(o.id) < 0) dupIds.push(o.id); } else orderIds[o.id] = 1; }
     if (!o.cid || !cids[o.cid]) bad.push({ k:'orphan', o:o });
     if (!isFinite(amt) || amt < 0) bad.push({ k:'amount', o:o });
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) bad.push({ k:'date', o:o });
+    /* 收了 0 元又没用卡：多半是收款时金额没填，报表会当成这单没收过钱 */
+    if (isFinite(amt) && amt === 0 && !o.cardUsed && o.pay !== '次卡扣') bad.push({ k:'zero', o:o });
+    if (!isRealDate(date)) bad.push({ k:'date', o:o });
     const a = get(o.cid);
     a.visits++; a.spent += isFinite(amt) ? amt : 0;
-    if (/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    if (isRealDate(date)) {
       if (!a.first || date < a.first) a.first = date;
       if (!a.last || date > a.last) a.last = date;
     }
@@ -5543,7 +5554,11 @@ function ledgerCheck(){
   const dt = r.bad.filter(x => x.k==='date');
   if (dt.length) out.push({ k:'date', n:dt.length, lv:'bad',
     t:dt.length + ' 张单日期不对',
-    d:'日期格式坏了（空着或不是 2026-01-01 这种），这些单进不了当月报表，等于凭空少钱。' });
+    d:'日期空着、格式坏了，或者日子根本不存在（比如 2 月 30 日、13 月 5 日）。这些单进不了当月报表，钱在流水里凭空少了。去客户页点开她那单，把日期改成真实的一天。' });
+  const zr = r.bad.filter(x => x.k==='zero');
+  if (zr.length) out.push({ k:'zero', n:zr.length, lv:'warn',
+    t:zr.length + ' 张单收了 0 元、又没用卡',
+    d:'多半是收款那一下金额没填就点了确认。这些单占了客流，钱却是 0，客单价被拉低。去客户页点开她那单，把实收金额补上。' });
   return out;
 }
 function ledgerFixDrift(){
@@ -5582,7 +5597,7 @@ function ledgerFixDup(){
   toast('清掉 ' + moved + ' 张重复单，进「刚删掉的单」了');
 }
 function ledgerBar(){
-  const iss = ledgerCheck();
+  const r0 = ledgerCalc(), iss = ledgerCheck();
   const nCus = (db.customers||[]).length, nOrd = (db.orders||[]).length;
   if (!iss.length) {
     return `<div class="card" style="background:#f3f8f3;border:1px solid #d8e8d8">
@@ -5597,8 +5612,10 @@ function ledgerBar(){
     ${iss.map(x => `<div style="margin-top:9px;padding-top:9px;border-top:1px dashed #f0e0c6">
       <div style="font-size:12px;font-weight:700;color:${x.lv==='bad'?'#b3254a':'#8a6a2a'}">${x.t}</div>
       <div style="font-size:11.5px;line-height:1.8;color:#8a7350;margin-top:2px">${x.d}</div>
-      ${x.k==='drift' ? `<div style="font-size:11px;line-height:1.85;color:#9a8a70;margin-top:4px">${ledgerCalc().drift.slice(0,4).map(d => esc(d.c.name) + '：' + d.items.join('，')).join('<br>')}${ledgerCalc().drift.length>4?'<br>还有 '+(ledgerCalc().drift.length-4)+' 位…':''}</div>` : ''}
-      ${x.k==='amount' ? `<div style="font-size:11px;line-height:1.85;color:#9a8a70;margin-top:4px">${ledgerCalc().bad.filter(b=>b.k==='amount').slice(0,4).map(b => esc(b.o.name||'没写名字') + ' · ' + esc(String(b.o.date||'没日期')) + ' · 「' + esc(String(b.o.amount)) + '」').join('<br>')}</div>` : ''}
+      ${x.k==='drift' ? `<div style="font-size:11px;line-height:1.85;color:#9a8a70;margin-top:4px">${r0.drift.slice(0,4).map(d => esc(d.c.name) + '：' + d.items.join('，')).join('<br>')}${r0.drift.length>4?'<br>还有 '+(r0.drift.length-4)+' 位…':''}</div>` : ''}
+      ${x.k==='amount' ? `<div style="font-size:11px;line-height:1.85;color:#9a8a70;margin-top:4px">${r0.bad.filter(b=>b.k==='amount').slice(0,4).map(b => esc(b.o.name||'没写名字') + ' · ' + esc(String(b.o.date||'没日期')) + ' · 「' + esc(String(b.o.amount)) + '」').join('<br>')}</div>` : ''}
+      ${x.k==='date' ? `<div style="font-size:11px;line-height:1.85;color:#9a8a70;margin-top:4px">${r0.bad.filter(b=>b.k==='date').slice(0,4).map(b => esc(b.o.name||'没写名字') + ' · 「' + esc(String(b.o.date==null?'空':b.o.date)) + '」 · ¥' + money(Number(b.o.amount)||0)).join('<br>')}${r0.bad.filter(b=>b.k==='date').length>4?'<br>还有 '+(r0.bad.filter(b=>b.k==='date').length-4)+' 张…':''}</div>` : ''}
+      ${x.k==='zero' ? `<div style="font-size:11px;line-height:1.85;color:#9a8a70;margin-top:4px">${r0.bad.filter(b=>b.k==='zero').slice(0,4).map(b => esc(b.o.name||'没写名字') + ' · ' + esc(String(b.o.date||'没日期')) + ' · ' + esc((b.o.items||[]).map(i=>i.n).join('、')||'没选项目')).join('<br>')}${r0.bad.filter(b=>b.k==='zero').length>4?'<br>还有 '+(r0.bad.filter(b=>b.k==='zero').length-4)+' 张…':''}</div>` : ''}
     </div>`).join('')}
     <div class="row" style="margin-top:11px">
       ${iss.some(x=>x.k==='drift') ? `<button class="btn mini" style="flex:1;margin:0" onclick="ledgerFixDrift()">按单子重算</button>` : ''}
