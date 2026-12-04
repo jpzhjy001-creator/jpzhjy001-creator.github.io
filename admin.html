@@ -6058,7 +6058,7 @@ function cloudPush(tryN){
     /* 先把同步时间写回去，再记「刚推过的是这一版」——不然这点时间差会让它每次都觉得账变了，白推一遍 */
     db.settings.cloudAt = Date.now(); saveDB(true);
     __lastPush = JSON.stringify(db);
-    CLOUD.pending = 0; CLOUD.fail = 0; CLOUD.lastOk = Date.now();
+    CLOUD.pending = 0; CLOUD.fail = 0; CLOUD.dirty = 0; CLOUD.lastOk = Date.now();
     try { localStorage.setItem(CLOUD_KEY, JSON.stringify(CLOUD)); } catch(err){}
     cloudClearRetry();
     if (!(LAST_MERGE && Date.now() - LAST_MERGE.when < 60000)) {
@@ -6080,12 +6080,17 @@ function cloudPush(tryN){
 }
 /* 上次没推上去：开门后、或手机刚连上网，自己补一次，不用人管 */
 function cloudRetrySoon(){
-  if (!cloudReady() || !CLOUD.pending) return;
+  if (!cloudReady() || !(CLOUD.pending || CLOUD.dirty)) return;
   cloudClearRetry();
   __retryT = setTimeout(() => { __retryT = null; cloudPush(1); }, 4000);
 }
 function cloudSchedule(){
   if (!cloudReady()) return;
+  /* 有改动先在本地盖个章：真推上去了才擦。
+     以前只靠下面这个 15 秒定时器 —— 人开完单顺手切走、锁屏、关掉页面，
+     定时器跟着一起没了，这一单永远不上云，老板娘那边就当没这单。 */
+  CLOUD.dirty = Date.now();
+  try { localStorage.setItem(CLOUD_KEY, JSON.stringify(CLOUD)); } catch(e){}
   clearTimeout(__pushT);
   __pushT = setTimeout(() => { cloudPush(); }, 15000);
 }

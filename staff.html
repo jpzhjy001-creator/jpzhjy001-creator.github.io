@@ -6025,7 +6025,7 @@ function cloudPush(tryN){
     /* 先把同步时间写回去，再记「刚推过的是这一版」——不然这点时间差会让它每次都觉得账变了，白推一遍 */
     db.settings.cloudAt = Date.now(); saveDB(true);
     __lastPush = JSON.stringify(db);
-    CLOUD.pending = 0; CLOUD.fail = 0; CLOUD.lastOk = Date.now();
+    CLOUD.pending = 0; CLOUD.fail = 0; CLOUD.dirty = 0; CLOUD.lastOk = Date.now();
     try { localStorage.setItem(CLOUD_KEY, JSON.stringify(CLOUD)); } catch(err){}
     cloudClearRetry();
     if (!(LAST_MERGE && Date.now() - LAST_MERGE.when < 60000)) {
@@ -6047,12 +6047,17 @@ function cloudPush(tryN){
 }
 /* 上次没推上去：开门后、或手机刚连上网，自己补一次，不用人管 */
 function cloudRetrySoon(){
-  if (!cloudReady() || !CLOUD.pending) return;
+  if (!cloudReady() || !(CLOUD.pending || CLOUD.dirty)) return;
   cloudClearRetry();
   __retryT = setTimeout(() => { __retryT = null; cloudPush(1); }, 4000);
 }
 function cloudSchedule(){
   if (!cloudReady()) return;
+  /* 有改动先在本地盖个章：真推上去了才擦。
+     以前只靠下面这个 15 秒定时器 —— 人开完单顺手切走、锁屏、关掉页面，
+     定时器跟着一起没了，这一单永远不上云，老板娘那边就当没这单。 */
+  CLOUD.dirty = Date.now();
+  try { localStorage.setItem(CLOUD_KEY, JSON.stringify(CLOUD)); } catch(e){}
   clearTimeout(__pushT);
   __pushT = setTimeout(() => { cloudPush(); }, 15000);
 }
@@ -6891,6 +6896,11 @@ function staffPassNow(){ return String((db && db.settings && db.settings.staffPa
 function myName(){
   const s = staffWhoSaved(), l = staffList();
   if (s && l.indexOf(s) >= 0) return s;
+  /* 刚装上的手机：本机还是空账本，店里那份名单还没拉下来，
+     这时候先按安装链接里写的人算 —— 不然她的单会记到别人头上。
+     一旦跟云端对上过一次（cloudAt 有值），就只认店里真正的名单。 */
+  const _k = staffKeepInfo();
+  if (s && _k && _k.install && Number(_k.exp) > Date.now() && !(Number((db.settings || {}).cloudAt) > 0)) return s;
   return l[1] || l[0] || '伟大的美甲师1号';
 }
 /* 开单默认记给谁：美甲师版永远默认当前这个人，别一开单就记到老板娘头上 */
@@ -6903,7 +6913,9 @@ function staffKeepOK(){
   const k = staffKeepInfo();
   if (!k || !(Number(k.exp) > Date.now())) return false;
   if (!k.install && k.ph !== passKey(staffPassNow())) return false;
-  if (k.who && staffList().indexOf(k.who) < 0) return false;
+  /* 安装票是老板娘亲手发的：本机可能还是空账本、名单里当然还没有她，
+     不能因此把刚装好的人拦在锁屏外（老板把名字改成真名就会踩这个坑）。 */
+  if (!k.install && k.who && staffList().indexOf(k.who) < 0) return false;
   if (k.who) { try { localStorage.setItem(S_WHO, k.who); } catch(e){} }
   return true;
 }
@@ -6966,6 +6978,8 @@ function startStaff(){
   render();
   /* 店里那本账：开门先对一次，之后每分钟对一次，切回页面立刻对 */
   if (cloudReady()){
+    /* 上次有改动没推上去（开完单就切走了、没网）：这次开门先补推 */
+    if (CLOUD.pending || CLOUD.dirty) setTimeout(function(){ cloudPush(1); }, 1500);
     setTimeout(function(){ staffSync(true); }, 900);
     if (!window.__staffSyncT) window.__staffSyncT = setInterval(function(){ staffSync(true); }, 60000);
     if (!window.__staffCloudVis){
