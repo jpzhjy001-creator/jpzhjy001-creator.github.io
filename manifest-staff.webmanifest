@@ -1,8 +1,8 @@
 {
-  "name": "野田美甲 · 员工版",
-  "short_name": "野田美甲·员工",
-  "description": "野田美甲员工干活用：今天做谁、明天排了谁、开单、我的业绩",
-  "start_url": "./staff.html?src=staff",
+  "name": "野田美甲 · 美甲师版",
+  "short_name": "美甲师",
+  "description": "今天做谁、明天排了谁、开单、我这个月做了多少",
+  "start_url": "./staff.html",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",

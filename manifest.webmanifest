@@ -1,8 +1,8 @@
 {
-  "name": "野田美甲 · 门店管理",
-  "short_name": "野田美甲",
-  "description": "野田美甲门店经营系统：预约、开单、客户、培训、报表",
-  "start_url": "./admin.html?src=home",
+  "name": "野田美甲 · 店务",
+  "short_name": "野田店务",
+  "description": "今天的客人、预约、开单、报表，一本账",
+  "start_url": "./admin.html",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",

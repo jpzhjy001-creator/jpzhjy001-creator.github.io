@@ -9,7 +9,7 @@
 <title>野田美甲 · 美甲师版</title>
 <link rel="manifest" href="manifest-staff.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
-<meta name="apple-mobile-web-app-title" content="野田美甲·美甲师">
+<meta name="apple-mobile-web-app-title" content="美甲师">
 <meta name="mobile-web-app-capable" content="yes">
 <style>
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -5899,8 +5899,8 @@ function showLock(){
   document.body.innerHTML = `
   <div style="min-height:100vh;min-height:100dvh;display:flex;align-items:center;justify-content:center;padding:24px;background:#fdf7f9">
     <div style="width:100%;max-width:340px;background:#fff;border:1px solid #f2e6ea;border-radius:18px;padding:22px 20px;box-shadow:0 10px 30px rgba(190,140,160,.12)">
-      <div style="font-size:17px;font-weight:700;color:#3a2a31">野田美甲 · 门店管理</div>
-      <div style="font-size:12px;color:#9b8791;margin-top:5px;line-height:1.7">这是店里的账本，先输口令</div>
+      <div style="font-size:17px;font-weight:700;color:#3a2a31">野田美甲 · 美甲师版</div>
+      <div style="font-size:12px;color:#9b8791;margin-top:5px;line-height:1.7">美甲师干活的地方，先输口令</div>
       <input id="lockPwd" type="password" inputmode="numeric" autocomplete="off" placeholder="口令"
         style="width:100%;margin-top:14px;padding:12px 14px;font-size:17px;border:1px solid #f0dfe5;border-radius:12px;outline:none;background:#fdf9fb">
       <div style="display:flex;align-items:flex-start;gap:8px;margin-top:13px;font-size:12.5px;color:#7d6b73;line-height:1.6">
@@ -5909,7 +5909,7 @@ function showLock(){
       </div>
       <div id="lockErr" style="font-size:12px;color:#dd5470;margin-top:7px;height:16px"></div>
       <button onclick="tryUnlock()" style="width:100%;margin-top:6px;padding:13px;font-size:15px;font-weight:600;color:#fff;background:#c2687f;border:0;border-radius:12px">进去</button>
-      <div style="font-size:11px;color:#b3a1aa;margin-top:12px;line-height:1.7">第一次用默认口令 8888，进去后在「报表 → 设置」里改掉。</div>
+      <div style="font-size:11px;color:#b3a1aa;margin-top:12px;line-height:1.7">口令问老板娘要（没改过是 6666），进去以后就不用天天输了。</div>
     </div>
   </div>`;
   const el = document.getElementById('lockPwd');
@@ -6411,14 +6411,14 @@ function notiTitle(msg){
     let on = false;
     __titleTimer = setInterval(function(){
       if (!document.hidden){ notiTitleStop(); return; }
-      on = !on; document.title = on ? msg : '野田美甲 · 门店管理';
+      on = !on; document.title = on ? msg : '野田美甲 · 美甲师版';
     }, 1200);
     window.addEventListener('focus', notiTitleStop, { once: true });
   } catch(e){}
 }
 function notiTitleStop(){
   if (__titleTimer){ clearInterval(__titleTimer); __titleTimer = null; }
-  try { document.title = '野田美甲 · 门店管理'; } catch(e){}
+  try { document.title = '野田美甲 · 美甲师版'; } catch(e){}
 }
 function notiOnInbox(tag, list){
   const bits = [];
