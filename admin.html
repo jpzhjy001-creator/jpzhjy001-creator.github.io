@@ -1688,6 +1688,7 @@ function viewCustomers(){
 
   return `
   <div class="h2">客户档案 <span class="more">共 ${all} 人</span></div>
+  ${dupCustHTML()}
   <div class="card">
     <input class="inp" placeholder="搜索姓名或手机号" value="${esc(ui.q)}"
       oninput="ui.q=this.value;refreshCustList()">
@@ -1827,6 +1828,131 @@ function phoneMatches(ph){
   const k = phoneKey(ph);
   if (k.length < 7) return [];
   return (db.customers || []).filter(x => phoneKey(x.phone) === k);
+}
+/* ===== 老账本找重号：同一个手机号挂了多份档案。只报告，合不合、合到哪份都由老板娘自己点 ===== */
+const MERGE_BAK_KEY = 'yeda_merge_bak_v1';
+function custStats(c){
+  let n = 0, spent = 0, first = '', last = '';
+  (db.orders||[]).forEach(o => {
+    if (o.cid !== c.id) return;
+    n++; spent += Number(o.amount) || 0;
+    if (o.date) { if (!first || o.date < first) first = o.date; if (!last || o.date > last) last = o.date; }
+  });
+  return { n, spent: Math.round(spent*100)/100, first: first || c.firstVisit || '', last: last || c.lastVisit || '' };
+}
+function dupCustGroups(){
+  const g = {};
+  (db.customers||[]).forEach(c => {
+    const k = phoneKey(c.phone);
+    if (k.length < 7) return;                 /* 空号、座机后四位这种不参与比对，免得误认 */
+    (g[k] = g[k] || []).push(c);
+  });
+  return Object.keys(g).filter(k => g[k].length > 1).map(k => ({ key: k, list: g[k] }));
+}
+function mergeBakList(){
+  try { const s = localStorage.getItem(MERGE_BAK_KEY); if (!s) return []; const a = JSON.parse(s);
+    return Array.isArray(a) ? a.filter(x => x && x.at && x.keep) : []; } catch(e) { return []; }
+}
+function mergeBakGet(){ const a = mergeBakList(); return a.length ? a[a.length-1] : null; }
+function mergeBakPush(bak){
+  const a = mergeBakList(); a.push(bak);
+  while (a.length > 5) a.shift();            /* 只留最近 5 次，旧的不占手机空间 */
+  try { localStorage.setItem(MERGE_BAK_KEY, JSON.stringify(a)); } catch(e) {}
+}
+function dupCustHTML(){
+  const gs = dupCustGroups();
+  if (!gs.length) return '';
+  const bak = mergeBakGet();
+  const extra = gs.reduce((n,g) => n + g.list.length - 1, 0);
+  const rows = gs.slice(0, 20).map(g => {
+    const seg = g.list.map(c => { const st = custStats(c); return esc(c.name || '未填名字') + ' 来过 ' + st.n + ' 次 ¥' + money(st.spent); }).join('　|　');
+    return `<div class="kv"><span class="k">${esc(g.list[0].phone || g.key)}<br><span style="font-size:11px;color:var(--muted);line-height:1.7">${seg}</span></span><button class="btn ghost mini" style="flex:none;margin:0;font-size:12px;padding:7px 12px" onclick="openDupMerge('${g.key}')">看怎么合</button></div>`;
+  }).join('');
+  return `<div class="card" style="background:#fff8fb;border:1px solid #f3dbe6">
+    <div style="font-weight:700;font-size:13.5px;margin-bottom:6px;color:#b5566f">有 ${extra} 份档案是重号</div>
+    <div style="font-size:12px;color:var(--muted);margin-bottom:8px;line-height:1.65">同一个手机号建过两次的，多半是同一个人被拆成了两份。这里只把情况列出来，合不合、留哪份都由你自己点，系统不会自己合，也不会动行情。</div>
+    ${rows}
+    ${gs.length > 20 ? '<div class="hint">先列前 20 组，合掉一些再回来看就轮到后面的。</div>' : ''}
+    ${bak ? `<div class="hint" style="margin-top:8px">上次合并：${custHistAgo(bak.at)}把 ${bak.drops.length} 份合进了「${esc(bak.keep.name || '')}」。<a style="color:#c98a9e;text-decoration:underline;cursor:pointer" onclick="undoMerge()">撤回去</a></div>` : ''}
+  </div>`;
+}
+function openDupMerge(key){
+  const g = dupCustGroups().find(x => x.key === key);
+  if (!g) { toast('这组已经处理过了'); render(); return; }
+  const ls = g.list.map(c => Object.assign({}, c, { _s: custStats(c) }));
+  $('#modal').innerHTML = `
+  <div class="modal" onclick="if(event.target===this)closeModal()">
+    <div class="sheet">
+      <div class="hd"><div style="font-size:17px;font-weight:600">同号 ${ls.length} 份，留哪一份</div><div class="x" onclick="closeModal()">✕</div></div>
+      <div class="hint" style="margin:0 0 10px">选中留下的一份，单子、充值、余额都归到它名下；其余几份合完就不见了，合错了还能撤。</div>
+      ${ls.map((c, i) => `<label class="item" style="align-items:flex-start;cursor:pointer">
+        <input type="radio" name="dupKeep" value="${c.id}" ${i === 0 ? 'checked' : ''} style="margin:9px 4px 0 0">
+        <div class="mid">
+          <div class="n1">${esc(c.name || '未填名字')}</div>
+          <div class="n2" style="line-height:1.7">来过 ${c._s.n} 次 · 合计 ¥${money(c._s.spent)} · 余额 ¥${money(c.balance)}<br>第一次 ${esc(c._s.first || '—')} · 最近 ${esc(c._s.last || '—')}</div>
+        </div>
+      </label>`).join('')}
+      <button class="btn" style="margin-top:12px" onclick="doDupMerge('${key}')">按选中的那份合起来</button>
+      <button class="btn ghost" onclick="closeModal()">先不动</button>
+    </div>
+  </div>`;
+}
+function doDupMerge(key){
+  const g = dupCustGroups().find(x => x.key === key);
+  if (!g) { closeModal(); return; }
+  const r = document.querySelector('input[name="dupKeep"]:checked');
+  const keep = g.list.find(c => c.id === (r ? r.value : '')) || g.list[0];
+  const drops = g.list.filter(c => c.id !== keep.id);
+  let totN = 0, totS = 0;
+  const parts = g.list.map(c => { const st = custStats(c); totN += st.n; totS += st.spent; return (c.name || '未填名字') + ' ' + st.n + ' 次'; });
+  if (!confirm('把「' + parts.join('、') + '」合成一份，留「' + (keep.name || '未填名字') + '」名下？\n\n'
+    + '合完：来过 ' + totN + ' 次、合计 ¥' + money(totS) + '，余额两份相加。\n'
+    + '其余 ' + drops.length + ' 份档案会消失，单子都挪到留下的这份上。\n'
+    + '合错了，客户页上点「撤回去」就能还原。')) return;
+  mergeCust(keep, drops, totN, Math.round(totS*100)/100);
+}
+function mergeCust(keep, drops, totN, totS){
+  const dropIds = drops.map(c => c.id);
+  const bak = { at: Date.now(), keep: JSON.parse(JSON.stringify(keep)),
+    drops: drops.map(c => JSON.parse(JSON.stringify(c))),
+    orders: (db.orders||[]).filter(o => dropIds.indexOf(o.cid) >= 0).map(o => ({ id:o.id, cid:o.cid })),
+    recharges: (db.recharges||[]).filter(r => dropIds.indexOf(r.cid) >= 0).map(r => ({ id:r.id, cid:r.cid })),
+    appts: (db.appointments||[]).filter(a => dropIds.indexOf(a.cid) >= 0).map(a => ({ id:a.id, cid:a.cid })) };
+  (db.orders||[]).forEach(o => { if (dropIds.indexOf(o.cid) >= 0) o.cid = keep.id; });
+  (db.recharges||[]).forEach(r => { if (dropIds.indexOf(r.cid) >= 0) r.cid = keep.id; });
+  (db.appointments||[]).forEach(a => { if (dropIds.indexOf(a.cid) >= 0) a.cid = keep.id; });
+  const fill = ['shape','color','pref','note','birthday','source','refBy'];
+  drops.forEach(c => fill.forEach(k => { if (!keep[k] && c[k]) keep[k] = c[k]; }));
+  const names = drops.map(c => c.name).filter(n => n && n !== keep.name);
+  if (names.length) keep.note = (keep.note ? keep.note + '；' : '') + '原来是分开两份：' + names.join('/');
+  let bal = Number(keep.balance) || 0, no = Number(keep.noshow) || 0;
+  const firsts = [keep.firstVisit].filter(Boolean);
+  drops.forEach(c => { bal += Number(c.balance) || 0; no += Number(c.noshow) || 0; if (c.firstVisit) firsts.push(c.firstVisit); });
+  keep.balance = Math.round(bal*100)/100;
+  keep.noshow = no;
+  if (firsts.length) keep.firstVisit = firsts.sort()[0];
+  keep.visits = totN;
+  keep.totalSpent = totS;
+  db.customers = db.customers.filter(c => dropIds.indexOf(c.id) < 0);
+  mergeBakPush(bak);
+  recomputeCust();
+  saveDB(); closeModal(); render();
+  toast('合并好了：' + (keep.name || '') + ' 一共来过 ' + (Number(keep.visits) || 0) + ' 次');
+}
+function undoMerge(){
+  const b = mergeBakGet();
+  if (!b) { toast('没有可撤的合并'); return; }
+  if (!confirm('把「' + (b.keep.name || '') + '」这次合并撤回去？\n\n几份档案会重新拆开，单子各自回原来的档案。')) return;
+  const i = db.customers.findIndex(x => x.id === b.keep.id);
+  if (i < 0) db.customers.push(b.keep); else db.customers[i] = Object.assign(db.customers[i], b.keep);
+  (b.drops || []).forEach(c => { if (!db.customers.some(x => x.id === c.id)) db.customers.push(c); });
+  (b.orders || []).forEach(t => { const o = (db.orders||[]).find(x => x.id === t.id); if (o) o.cid = t.cid; });
+  (b.recharges || []).forEach(t => { const r = (db.recharges||[]).find(x => x.id === t.id); if (r) r.cid = t.cid; });
+  (b.appts || []).forEach(t => { const a = (db.appointments||[]).find(x => x.id === t.id); if (a) a.cid = t.cid; });
+  const rest = mergeBakList(); rest.pop();
+  try { if (rest.length) localStorage.setItem(MERGE_BAK_KEY, JSON.stringify(rest)); else localStorage.removeItem(MERGE_BAK_KEY); } catch(e) {}
+  saveDB(); render();
+  toast('拆回去了');
 }
 function saveCustomer(id){
   const g = k => ($('#'+k) ? $('#'+k).value.trim() : '');
