@@ -885,7 +885,7 @@ function render(){
   $('#topdate').textContent = (() => { const d = new Date(); return (d.getMonth()+1)+'月'+d.getDate()+'日 周'+WK[d.getDay()]; })();
   const view = { today:viewToday, customers:viewCustomers, bill:viewBill, appts:viewAppts, train:viewTrain, report:viewReport }[ui.tab];
   IN_RENDER = true;
-  $('#app').innerHTML = (ui.tab === 'today' ? (corruptBar() + lostBar() + awayBar() + bakNudgeBar() + inboxErrBar() + relayBar() + inboxBar() + notiBar() + pwaHint() + wxBar()) : '') + saveFailBar() + cloudWarnBar() + view();
+  $('#app').innerHTML = (ui.tab === 'today' ? (corruptBar() + lostBar() + awayBar() + bakNudgeBar() + inboxErrBar() + relayBar() + inboxBar() + notiBar() + pwaHint() + wxBar() + remindBar()) : '') + saveFailBar() + cloudWarnBar() + view();
   IN_RENDER = false;
   $$('.nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === ui.tab));
   if (ui.tab === 'bill') updateBillSum();
@@ -6168,6 +6168,8 @@ function inboxTake(rec){
 }
 /* ---------- 装到手机桌面 + 客人一约手机就响 ---------- */
 const NOTI_KEY = 'yeda_noti_v1';
+const NOTI_OK_KEY = 'yeda_noti_ok_v1';
+const WX_OK_KEY = 'yeda_wx_ok_v1';
 function notiSupported(){ try { return typeof Notification !== 'undefined' && location.protocol !== 'file:'; } catch(e){ return false; } }
 function notiPerm(){
   if (!notiSupported()) return 'unsupported';
@@ -6193,6 +6195,7 @@ function notiShow(t, b, key){
       tag: key || 'yeda-inbox', renotify: true });
     n.onclick = function(){ try { window.focus(); } catch(e){} try { n.close(); } catch(e){} };
     setTimeout(function(){ try { n.close(); } catch(e){} }, 30000);
+    try { localStorage.setItem(NOTI_OK_KEY, String(Date.now())); } catch(e){}
     return true;
   } catch(e){ return false; }
 }
@@ -6339,7 +6342,10 @@ function wxPush(title, body){
     if (!ok){
       WX_ERR = '微信没发出去（' + (j && (j.msg || j.message || j.errmsg) ? (j.msg || j.message || j.errmsg) : 'HTTP ' + r.status) + '）';
       WX_ERR_AT = Date.now();
-    } else { WX_ERR = ''; WX_ERR_AT = 0; }
+    } else {
+      WX_ERR = ''; WX_ERR_AT = 0;
+      try { localStorage.setItem(WX_OK_KEY, String(Date.now())); } catch(e){}
+    }
     return ok;
   })).catch(e => {
     WX_ERR = '微信没发出去（' + (e && e.message ? e.message : '网络不通') + '）';
@@ -6386,6 +6392,76 @@ function wxBar(){
   </div>`;
 }
 function wxNo(){ try { localStorage.setItem(WX_KEY + '_no', '1'); } catch(e){} if (ui) render(); }
+/* ---------- 提醒到底响不响：自己试一条 ---------- */
+/* 通知开了没、微信通不通，光看开关不算数。让她点一下，真发一条：
+   手机弹出来、微信收到，才算真的没问题；弹不出来当场告诉她去哪儿开。 */
+function _ts(v){ const n = Number(v) || 0; return n; }
+function remindLast(){
+  let n = 0, w = 0;
+  try { n = _ts(localStorage.getItem(NOTI_OK_KEY)); } catch(e){}
+  try { w = _ts(localStorage.getItem(WX_OK_KEY)); } catch(e){}
+  return { noti: n, wx: w };
+}
+function tsWord(t){
+  if (!t) return '';
+  const d = new Date(t), now = Date.now(), p = n => String(n).replace(/^(\d)$/, '0$1');
+  const hm = p(d.getHours()) + ':' + p(d.getMinutes());
+  if (now - t < 60 * 60 * 1000) return Math.max(1, Math.round((now - t) / 60000)) + ' 分钟前';
+  if (now - t < 24 * 3600 * 1000) return Math.round((now - t) / 3600000) + ' 小时前';
+  return p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + hm;
+}
+function notiTest(){
+  if (!notiSupported()){ toast('这台手机开不了网页通知，先把页面添加到主屏幕再用'); return; }
+  if (notiPerm() !== 'granted'){ notiAsk(); return; }
+  const ok = notiShow('野田美甲 · 试一条', '客人一约就这样：叮一声、弹这条。看到了就说明没问题。', 'yeda-test-' + Date.now());
+  notiBuzz();
+  if (ok) toast('发出去了，看到了吗？没看到就是手机把通知静音了');
+  else toast('没弹出来：手机把浏览器的通知挡了，去「设置 → 通知」里打开');
+}
+function wxTest(){
+  if (!wxKind(wxGet())){ wxAsk(); return; }
+  toast('正在发…');
+  wxPush('野田美甲 · 试一条', '这条能收到，客人一约就会这样来一条。' + wxStamp()).then(ok => {
+    toast(ok ? '发出去了，看一眼微信' : (WX_ERR || '没发出去'));
+    if (ui) render();
+  });
+}
+function remindBar(){
+  if (!inhReady()) return '';
+  const p = notiPerm(), k = wxKind(wxGet()), last = remindLast();
+  const notiOn = (p === 'granted'), wxOn = !!k;
+  if (!notiOn && !wxOn) return '';
+  let no = '';
+  try { no = localStorage.getItem('yeda_remind_no_v1') || ''; } catch(e){}
+  /* 收过单、但三天没响过一次 → 多半是手机把通知掐了 */
+  const lastAny = Math.max(last.noti, last.wx);
+  const sawInbox = (INBOX_STATE.at || 0);
+  const _stale = t => (!t || Date.now() - t > 3 * 24 * 3600 * 1000);
+  /* 微信还在收着就别报警：两个通道只要有一个通着，客人一约她照样知道 */
+  const mute = (notiOn && sawInbox && Date.now() - sawInbox < 3 * 24 * 3600 * 1000 && _stale(last.noti) && _stale(last.wx));
+  if (mute && no !== '1'){
+    return `<div class="card" style="background:#fff6e8;border:1px solid #f0dcb8;padding:11px 13px" data-remind-bar="1">
+      <div style="font-size:12.5px;font-weight:700;color:#8a6a2f">最近三天，手机一次都没响过</div>
+      <div style="font-size:11.5px;color:#8a6b3c;line-height:1.75;margin-top:3px">单子是收进来了，但通知没弹。点下面试一条：弹不出来，就是手机把浏览器的通知静音了。</div>
+      <div style="margin-top:8px;display:flex;gap:8px">
+        <button class="btn mini" style="margin-top:0" onclick="notiTest()">试一条手机通知</button>
+        <button class="btn mini ghost" style="margin-top:0" onclick="remindNo()">知道了</button>
+      </div>
+    </div>`;
+  }
+  const bits = [];
+  if (notiOn) bits.push(last.noti ? ('手机 ' + tsWord(last.noti) + ' 响过') : '手机还没试过');
+  if (wxOn) bits.push(last.wx ? ('微信 ' + tsWord(last.wx) + ' 收到过') : '微信还没试过');
+  return `<div class="card" style="background:#fbfaff;border:1px solid #e6e2f4;padding:9px 12px" data-remind-bar="1">
+    <div style="font-size:11.5px;color:#6d6491;line-height:1.7">${esc(bits.join('；'))}</div>
+    <div style="margin-top:7px;display:flex;gap:8px;flex-wrap:wrap">
+      ${notiOn ? '<button class="btn mini ghost" style="margin-top:0" onclick="notiTest()">试一条手机通知</button>' : ''}
+      ${wxOn ? '<button class="btn mini ghost" style="margin-top:0" onclick="wxTest()">试一条微信</button>' : ''}
+      <button class="btn mini ghost" style="margin-top:0" onclick="remindNo()">收起</button>
+    </div>
+  </div>`;
+}
+function remindNo(){ try { localStorage.setItem('yeda_remind_no_v1', '1'); } catch(e){} if (ui) render(); }
 /* ---------- 客人手机往店里递单的那条通道，通不通 ---------- */
 /* 客人点「发送」是先发给中转，再由中转写进收单仓库。中转停了（欠费、下线），
    客人那边看着像「没发出去」，店里这边收单照样正常——所以得单独探一下这条通道。 */
