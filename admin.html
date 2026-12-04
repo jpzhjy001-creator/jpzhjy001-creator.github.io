@@ -5116,7 +5116,7 @@ function viewReport(){
     </div>
     <button class="btn ghost" style="margin-top:8px" onclick="cloudNow()">现在同步一次</button>
     <button class="btn ghost" style="margin-top:8px" onclick="cloudPullAsk()">从云端拉下来看看</button>
-    ${CLOUD.token ? '<button class="btn ghost" style="margin-top:8px" onclick="cfgLinkCopy()">把这台的配置发给另一台手机</button>' + staffInstallBtns() + '<div class="hint" style="margin-top:6px">上面一排是「一条链接装一台手机」：发给她，她点开就接上账本、认好自己是谁，之后点桌面图标直接进，不用输口令。只发本人的号，别发群里。</div>' : ''}
+    ${CLOUD.token ? '<button class="btn ghost" style="margin-top:8px" onclick="bossLinkCopy()">我的码（老板娘自己换手机 / 装 iPad 用）</button>' + '<button class="btn ghost" style="margin-top:8px" onclick="cfgLinkCopy()">把这台的配置发给另一台手机</button>' + staffInstallBtns() + '<div class="hint" style="margin-top:6px">上面一排是「一条链接装一台手机」：发给她，她点开就接上账本、认好自己是谁，之后点桌面图标直接进，不用输口令。只发本人的号，别发群里。</div>' : ''}
     ${CLOUD.token ? '<button class="btn ghost" style="margin-top:8px;color:#a8354a" onclick="cloudForget()">这台手机断开云端</button>' : ''}
   </div>
 
@@ -5670,7 +5670,10 @@ function autoBakRun(){
   if (ok) {
     toast('今天的第一份备份已存到「下载」：野田美甲-自动备份-' + TODAY());
     setTimeout(()=>{ render(); }, 1400);
-    setTimeout(()=>{
+    /* 刚扫码装好的头一天：备份照存，但别弹「发出去了吗」挡着她 —— 她还没开张，先让她用 */
+    let fresh = false;
+    try { const k = keepInfo(); fresh = !!(k && k.inst && Number(k.at) && Date.now() - Number(k.at) < 86400000); } catch(e){}
+    if (!fresh) setTimeout(()=>{
       if (typeof backupSentAsk === 'function') backupSentAsk();
     }, 2600);
   }
@@ -5821,11 +5824,12 @@ function cloudSaveCfg(o){ CLOUD = Object.assign(CLOUD, o || {}); try { localStor
 function b64url(str){ return btoa(unescape(encodeURIComponent(str))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,''); }
 function unb64url(s){ s = String(s||'').replace(/-/g,'+').replace(/_/g,'/');
   while (s.length % 4) s += '='; return decodeURIComponent(escape(atob(s))); }
-function cfgLink(who){
+function cfgLink(who, boss){
   if (!CLOUD.owner || !CLOUD.repo || !CLOUD.token) return '';
   const o = { owner:CLOUD.owner, repo:CLOUD.repo, branch:CLOUD.branch || 'main', path:CLOUD.path || 'data/shop.json', token:CLOUD.token,
     inboxOwner:CLOUD.inboxOwner || '', inboxRepo:CLOUD.inboxRepo || '', inboxBranch:CLOUD.inboxBranch || 'main',
-    inboxDir:CLOUD.inboxDir || '', inboxToken:CLOUD.inboxToken || '', who:who || '', install:who ? 1 : 0 };
+    inboxDir:CLOUD.inboxDir || '', inboxToken:CLOUD.inboxToken || '', who:who || '', install:who ? 1 : 0,
+    boss:boss ? 1 : 0 };
   return location.origin + location.pathname + '#cfg=' + b64url(JSON.stringify(o));
 }
 /* 一条链接装一台手机：名单里除老板娘以外的人，各生成一条带身份的链接 */
@@ -5850,6 +5854,12 @@ function staffInstallBtns(){
       }).join('')
     + '</div>';
 }
+function bossLinkCopy(){
+  const u = cfgLink('老板娘', 1);
+  if (!u) { toast('这台还没配好，先在上面保存一次'); return; }
+  copyText(u);
+  toast('你的码复制好了：在自己手机上打开一次，30 天内点图标直接进，不用输口令');
+}
 function cfgLinkCopy(){
   const u = cfgLink();
   if (!u) { toast('这台还没配好，先在上面保存一次'); return; }
@@ -5868,8 +5878,8 @@ function cfgFromHash(){
       history.replaceState(null, '', location.pathname + location.search);
       return false;
     }
-    const _w = o.who, _inst = o.install;
-    delete o.who; delete o.install;
+    const _w = o.who, _inst = o.install, _boss = Number(o.boss) || 0;
+    delete o.who; delete o.install; delete o.boss;
     CLOUD = Object.assign(CLOUD, o);
     localStorage.setItem(CLOUD_KEY, JSON.stringify(CLOUD));
     /* 带身份的安装链接：直接认人，并给这张手机一张 30 天的安装票（口令改了也不作废，
@@ -5877,7 +5887,15 @@ function cfgFromHash(){
     if (_w) {
       try {
         localStorage.setItem('yeda_staff_who_v1', _w);
-        localStorage.setItem('yeda_staff_keep_v1', JSON.stringify({ exp: Date.now() + 30 * 86400000, ph: '', who: _w, install: 1 }));
+        localStorage.setItem('yeda_staff_keep_v1', JSON.stringify({ exp: Date.now() + 30 * 86400000, ph: '', who: _w, install: 1, at: Date.now() }));
+      } catch(e){}
+    }
+    /* 老板娘自己那张码：扫进来就是她的手机，30 天内不再问口令（口令换了也照进，
+       因为这本来就是她亲手做的码；点「忘掉这台手机」可以随时作废）。 */
+    if (_boss) {
+      try {
+        localStorage.setItem('yeda_unlock_keep_v1', JSON.stringify({ exp: Date.now() + 30 * 86400000, ph: '', inst: 1, at: Date.now() }));
+        sessionStorage.setItem('yeda_unlock_v1', '1');
       } catch(e){}
     }
     history.replaceState(null, '', location.pathname + location.search);
@@ -5931,7 +5949,11 @@ function gateOK(){
   try { if (sessionStorage.getItem(UNLOCK_KEY) === '1') return true; } catch(e){ return true; }
   /* 手机清过一次也就没了；口令改过，记住的那张票立刻作废 */
   const k = keepInfo();
-  if (k && Number(k.exp) > Date.now() && k.ph === passKey(passNow())) return true;
+  if (k && Number(k.exp) > Date.now()) {
+    /* 扫「我的码」进来的：这张票本身就是凭证，不再问口令 */
+    if (k.inst) return true;
+    if (k.ph === passKey(passNow())) return true;
+  }
   return false;
 }
 function gateKeep(on){
@@ -6047,9 +6069,13 @@ function cloudPush(tryN){
   /* 写之前先看一眼：云端那份是不是另一台手机、在我上次同步之后写的。
      是的话先把它的单合进来再一起推 —— 两台同时开单，谁也别把谁盖掉。 */
   let merged = false;
+  /* 这台手机本地一笔都没有、也从没跟云端对上过（刚装好 / 清过缓存）：
+     先把店里的账接过来再推。不然它一推，店里的账就被推成空的了 —— 这是最贵的错。 */
+  const localEmpty = !(db.orders||[]).length && !(db.customers||[]).length && !(db.appointments||[]).length
+    && !Number((db.settings || {}).cloudAt);
   const run = () => cloudPull().then(cur => {
     const mineAt = Number((db.settings || {}).cloudAt) || 0;
-    if (!merged && cur && cur.obj && cur.dev && cur.dev !== DEV_ID && cur.at > mineAt + 3000) {
+    if (!merged && cur && cur.obj && (localEmpty || (cur.dev && cur.dev !== DEV_ID && cur.at > mineAt + 3000))) {
       merged = true;
       let r = { ord:0, cus:0 };
       try { r = mergeDB(cur.obj) || r; recomputeCust(); } catch(e){}
@@ -6188,6 +6214,17 @@ function cloudCheckOnOpen(){
     if (!res.obj) { CLOUD_STATE = { at:0, msg:'云端还没有账本，第一次同步会建一份' }; return; }
     const localAt = Number(db.settings.cloudAt) || 0;
     if (res.at > localAt + 1000) {
+      /* 刚装好的手机：本机一笔都没有。这时候问她「合并 / 覆盖 / 先不动」纯属为难人 ——
+         她要的就是店里的账，直接接上，说一句「接上了」就行。 */
+      const emptyLocal = !(db.orders||[]).length && !(db.customers||[]).length
+        && !(db.appointments||[]).length && !(db.recharges||[]).length && !(db.students||[]).length && !localAt;
+      if (emptyLocal) {
+        applyObj(res.obj, 'merge');
+        CLOUD_STATE = { at: Date.now(), msg: '店里的账已接上' };
+        toast('店里的账已经接上了：' + (db.orders||[]).length + ' 单 · ' + (db.customers||[]).length + ' 位客人');
+        if (ui) render();
+        return;
+      }
       __cloudObj = res.obj;
       __cloudDev = res.dev || '';
       cloudPullAsk();
