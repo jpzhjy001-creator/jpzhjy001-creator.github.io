@@ -6819,6 +6819,25 @@ function inboxBar(){
   </div>`;
 }
 
+/* 另一台手机（员工那台）记了账：每分钟、切回页面时自己拉一次，合并只加不删 */
+let __autoSyncBusy = false;
+function autoSync(silent){
+  if (typeof cloudReady !== 'function' || !cloudReady() || __autoSyncBusy) return;
+  __autoSyncBusy = true;
+  cloudPull().then(function(res){
+    if (!res || !res.obj) return;
+    const localAt = Number((db.settings || {}).cloudAt) || 0;
+    if (res.at > localAt + 1000){
+      const beforeN = (db.orders || []).length;
+      try { applyObj(res.obj, 'merge'); } catch(e){ return; }
+      LAST_MERGE = { at: res.at, ord: (db.orders || []).length - beforeN, cus: 0, when: Date.now() };
+      if (!silent) toast('另一台手机记了 ' + ((db.orders || []).length - beforeN) + ' 单，已经合进来');
+      render();
+      cloudPush(1);
+    }
+  }).catch(function(){}).then(function(){ __autoSyncBusy = false; });
+}
+
 /* ===================== 员工版 =====================
    同一份账本，只留干活要用的四件事：今天、排班、开单、我的。
    店里进了多少钱、保本、成本、培训、别的客人档案，这一版不显示。
@@ -6880,6 +6899,17 @@ function startStaff(){
   kbAdapt();
   try { AWAY = awayScan(); } catch(e){}
   render();
+  /* 店里那本账：开门先对一次，之后每分钟对一次，切回页面立刻对 */
+  if (cloudReady()){
+    setTimeout(function(){ staffSync(true); }, 900);
+    if (!window.__staffSyncT) window.__staffSyncT = setInterval(function(){ staffSync(true); }, 60000);
+    if (!window.__staffCloudVis){
+      window.__staffCloudVis = true;
+      document.addEventListener('visibilitychange', function(){ if (!document.hidden) staffSync(true); });
+      window.addEventListener('focus', function(){ staffSync(true); });
+      window.addEventListener('online', function(){ staffSync(true); if (CLOUD.pending) cloudPush(1); });
+    }
+  }
   /* 客人自己在手机上约的，员工这边也要看得见 */
   if (typeof inboxScan === 'function' && inhReady()){
     setTimeout(function(){ inboxScan(true); }, 2000);
@@ -6890,6 +6920,64 @@ function startStaff(){
     document.addEventListener('visibilitychange', function(){ if (!document.hidden && inhReady()) inboxScan(true); });
     window.addEventListener('focus', function(){ if (inhReady()) inboxScan(true); });
   }
+}
+/* 另一台手机（老板娘那台）记了账，把新的合进来，再把自己的推上去。
+   两边谁也不会把谁盖掉：合并只加不删。 */
+let __sSyncBusy = false;
+function staffSync(silent){
+  if (!cloudReady() || __sSyncBusy) return;
+  __sSyncBusy = true;
+  cloudPull().then(function(res){
+    if (!res || !res.obj) return;
+    const localAt = Number(db.settings.cloudAt) || 0;
+    if (res.at > localAt + 1000){
+      const beforeN = (db.orders || []).length;
+      const beforeStaff = String((db.settings || {}).staff || '');
+      try { applyObj(res.obj, 'merge'); } catch(e){ return; }
+      /* 店里的规矩以老板娘那台为准：员工名单、员工口令、提成比例、店休日。
+         员工这台本来就没有设置入口，照她的来不会打架；不这么做，老板娘新加的人、
+         新改的口令，员工手机上永远看不到。 */
+      try {
+        if (res.obj.settings){
+          const s = res.obj.settings;
+          db.settings = Object.assign({}, db.settings, {
+            staff: s.staff, staffPass: s.staffPass, commission: s.commission,
+            closed: s.closed, fixedCost: s.fixedCost, grossRate: s.grossRate,
+            cycleDays: s.cycleDays, remindBefore: s.remindBefore
+          });
+          db.settings.cloudAt = s.cloudAt || db.settings.cloudAt;
+          saveDB(true);
+        }
+      } catch(e){}
+      const afterStaff = String((db.settings || {}).staff || '');
+      if (afterStaff !== beforeStaff && afterStaff){
+        try { setStaffWho(myName()); } catch(e){}
+        toast('店里的人手调过了：' + afterStaff);
+      }
+      LAST_MERGE = { at: res.at, ord: 0, cus: 0, when: Date.now() };
+      const add = (db.orders || []).length - beforeN;
+      if (!silent && add > 0) toast('店里刚记了 ' + add + ' 单，已经拿过来了');
+      render();
+      cloudPush(1);
+    }
+  }).catch(function(){}).then(function(){ __sSyncBusy = false; });
+}
+/* 这台手机有没有接上店里那本账 */
+function staffCloudCard(){
+  if (cloudReady()){
+    const last = Number(CLOUD.lastOk) || Number((db.settings || {}).cloudAt) || 0;
+    const word = last ? (Math.max(1, Math.round((Date.now() - last) / 60000)) + ' 分钟前对上过') : '还没对上过';
+    return '<div class="card" style="background:#f1f8f3;border:1px solid #d6ecdc">'
+      + '<div style="font-size:12.5px;font-weight:700;color:#3f7a52">已经接上店里的账本</div>'
+      + '<div style="font-size:11.5px;color:#6b8a76;line-height:1.7;margin-top:3px">' + esc(word) + '，老板娘那边记的单会自动过来，你开的单也会自动过去。</div>'
+      + '<button class="btn ghost mini" style="margin-top:8px;color:#3f7a52;border-color:#cfe7d6" onclick="staffSync(false)">现在同步一次</button>'
+      + (CLOUD.pending ? '<div style="font-size:11px;color:#8a6118;margin-top:6px">有改动还没送上去，联网后自己会补。</div>' : '')
+      + '</div>';
+  }
+  return '<div class="card" style="background:#fff8e8;border:1px solid #f5e3bd">'
+    + '<div style="font-size:12.5px;font-weight:700;color:#8a6118">这台手机还没接上店里的账本</div>'
+    + '<div style="font-size:11.5px;color:#8a6a45;line-height:1.7;margin-top:3px">接上以后，你开的单老板娘那边能看见，她记的单你这边也能看见。让老板娘在管理端「报表 → 云端」点一下复制配置链接，发给你点开就接好了。</div>'
+    + '</div>';
 }
 /* 员工版头一条只报「我」的数：做了几单、这个月多少钱、提成大概多少 */
 function updateMeter(){
@@ -7022,6 +7110,7 @@ function viewMe(){
       + '<div style="font-size:11px;color:#b3a1aa;margin-top:9px;line-height:1.7">提成按 ' + Math.round(rate * 100) + '% 估的，实际以老板娘结算为准。</div>'
     + '</div>'
     + '<div class="card"><div style="display:flex;justify-content:space-between;align-items:center;font-size:12.5px;color:#6b5b62"><span>今天</span><b>' + td.length + ' 单 · ¥' + money(sum(td)) + '</b></div></div>'
+    + staffCloudCard()
     + '<div class="h2">最近做过的 <span class="more">共 ' + mine.length + ' 单</span></div>'
     + '<div class="card">' + rows + '</div>'
     + '<button class="btn ghost" style="margin-top:14px" onclick="staffSwitchWho()">换个人用这台手机</button>'
@@ -7052,6 +7141,16 @@ function startApp(){
     window.addEventListener('online', () => { if (cloudReady() && CLOUD.pending) cloudPush(1); });
   }
   render();
+  /* 另一台手机的新单：每分钟对一次，切回页面也对一次 */
+  if (typeof cloudReady === 'function' && cloudReady()){
+    setTimeout(function(){ autoSync(true); }, 2500);
+    if (!window.__autoSyncT) window.__autoSyncT = setInterval(function(){ autoSync(true); }, 60000);
+    if (!window.__autoSyncVis){
+      window.__autoSyncVis = true;
+      document.addEventListener('visibilitychange', function(){ if (!document.hidden) autoSync(true); });
+      window.addEventListener('focus', function(){ autoSync(true); });
+    }
+  }
   if (typeof CFG_IMPORTED !== 'undefined' && CFG_IMPORTED) { toast('云端配置已导入，今天会自动存一份'); setTimeout(() => cloudPush(1), 1200); }
   /* 每天第一份自动备份：等页面画完再存，别抢首屏 */
   if (typeof autoBakRun === 'function') setTimeout(autoBakRun, 2200);
