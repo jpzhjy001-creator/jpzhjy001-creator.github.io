@@ -5137,6 +5137,9 @@ function viewReport(){
       onchange="setNextTermDate(this.value)">
     <label class="lb">员工名单（逗号隔开，开单时选谁来算提成）</label>
     <input class="inp" value="${esc(db.settings.staff || '老板娘,员工')}" onchange="db.settings.staff=this.value;saveDB();render()">
+    <label class="lb">员工版口令（美甲师在她们自己手机上进这个，没改过就是 6666）</label>
+    <input class="inp" type="text" value="${esc(db.settings.staffPass || '6666')}" onchange="db.settings.staffPass=String(this.value||'6666').trim()||'6666';saveDB();toast('员工口令改成 '+db.settings.staffPass)">
+    <div class="hint">改了以后要等一分钟（下次对账才生效）；已经在里面的美甲师不会被踢出来，下次重开手机才要新口令。</div>
     <div class="row">
       <div><label class="lb">复购周期（天）</label>
         <input class="inp" type="number" value="${db.settings.cycleDays}" onchange="db.settings.cycleDays=Number(this.value)||35;saveDB();render()"></div>
@@ -6825,10 +6828,7 @@ function autoSync(silent){
   if (typeof cloudReady !== 'function' || !cloudReady() || __autoSyncBusy) return;
   __autoSyncBusy = true;
   cloudPull().then(function(res){
-    /* 只要云端能读到（哪怕还是空的），就算这台手机已经接上了。
-       原来只在「云端有新东西」时才记时间，接上了也一直显示「还没对上过」。 */
-    try { CLOUD.lastOk = Date.now(); cloudSaveCfg({ lastOk: CLOUD.lastOk }); } catch(e){}
-    if (!res || !res.obj) { if (!silent) render(); return; }
+    if (!res || !res.obj) return;
     const localAt = Number((db.settings || {}).cloudAt) || 0;
     if (res.at > localAt + 1000){
       const beforeN = (db.orders || []).length;
@@ -6931,10 +6931,11 @@ function staffSync(silent){
   if (!cloudReady() || __sSyncBusy) return;
   __sSyncBusy = true;
   cloudPull().then(function(res){
-    /* 只要云端能读到（哪怕还是空的），就算这台手机已经接上了。
-       原来只在「云端有新东西」时才记时间，接上了也一直显示「还没对上过」。 */
-    try { CLOUD.lastOk = Date.now(); cloudSaveCfg({ lastOk: CLOUD.lastOk }); } catch(e){}
-    if (!res || !res.obj) { if (!silent) render(); return; }
+    if (!res) return;
+    /* 连得上就算连上：哪怕账本没新东西，「我的」页也不能一直写「还没对上过」 */
+    CLOUD.lastOk = Date.now();
+    try { cloudSaveCfg({ lastOk: CLOUD.lastOk }); } catch(e){}
+    if (!res.obj) { if (!silent) render(); return; }
     const localAt = Number(db.settings.cloudAt) || 0;
     if (res.at > localAt + 1000){
       const beforeN = (db.orders || []).length;
@@ -6983,29 +6984,30 @@ function staffCloudCard(){
   return '<div class="card" style="background:#fff8e8;border:1px solid #f5e3bd">'
     + '<div style="font-size:12.5px;font-weight:700;color:#8a6118">这台手机还没接上店里的账本</div>'
     + '<div style="font-size:11.5px;color:#8a6a45;line-height:1.7;margin-top:3px">接上以后，你开的单老板娘那边能看见，她记的单你这边也能看见。让老板娘在管理端「报表 → 云端」点一下复制配置链接，发给你点开就接好了。</div>'
-    + '<button class="btn ghost mini" style="margin-top:8px;color:#8a6118;border-color:#efd9a8" onclick="staffCloudAsk()">我自己填（问老板娘要三样）</button>'
-    + '<div style="font-size:11px;color:#a08a63;margin-top:6px">填一次就行，以后自动同步。</div>'
+    + '<div style="font-size:11.5px;color:#8a6a45;line-height:1.7;margin-top:4px">链接打不开、或者老板娘一时没空，就点下面自己填。</div>'
+    + '<button class="btn ghost mini" style="margin-top:8px;color:#8a6118;border-color:#ead9ac" onclick="staffCloudAsk()">我自己填（问老板娘要三样）</button>'
     + '</div>';
 }
-
-/* 员工自己填：老板娘忙，或者链接没发到，就自己填三样。
-   只改 owner/repo/token，账本路径 CLOUD.path 绝不动 —— 免得写错地方，把店里的账写乱。 */
+/* 接不上账本时，员工自己也能填：账本在谁名下、仓库名、令牌。
+   三样东西老板娘那边「报表 → 云端」页面都能看到，发个截图就行。 */
 function staffCloudAsk(){
-  const owner = prompt('第一样：账本在谁名下的 GitHub 账号？（英文，比如 jpzhjy001-creator）', CLOUD.owner || '');
-  if (owner === null) return;
-  const repo = prompt('第二样：仓库名？（比如 yeda-data）', CLOUD.repo || 'yeda-data');
-  if (repo === null) return;
-  const token = prompt('第三样：老板娘给你的一长串口令（以 ghp_ 或 github_pat_ 开头）', '');
-  if (token === null) return;
-  const o = String(owner).trim(), r = String(repo).trim(), t = String(token).trim();
-  if (!o || !r || !t) { toast('三样都得填，少一样连不上'); return; }
-  cloudSaveCfg({ owner: o, repo: r, token: t, lastOk: 0, fail: 0 });
+  const o = prompt('① 账本在谁名下（GitHub 用户名，老板娘那个）', CLOUD.owner || '');
+  if (o === null) return;
+  const r = prompt('② 账本仓库名（一般是 yeda-data）', CLOUD.repo || 'yeda-data');
+  if (r === null) return;
+  const k = prompt('③ 令牌（ghp_ 或 github_pat_ 开头那一长串）', '');
+  if (k === null) return;
+  if (!String(o).trim() || !String(r).trim() || !String(k).trim()){
+    toast('三样都要填，缺一样连不上');
+    return;
+  }
+  cloudSaveCfg({ owner: String(o).trim(), repo: String(r).trim(), token: String(k).trim(),
+    branch: CLOUD.branch || 'main', path: CLOUD.path || 'data/shop.json' });
   toast('存好了，正在试着连');
   render();
   staffSync(false);
   setTimeout(function(){
-    if (!Number(CLOUD.lastOk)) toast('还没连上：账号名、仓库名、口令再对一遍');
-    else render();
+    if (!Number(CLOUD.lastOk)) toast('还没连上：用户名、仓库名、令牌再对一遍');
   }, 6000);
 }
 /* 员工版头一条只报「我」的数：做了几单、这个月多少钱、提成大概多少 */
