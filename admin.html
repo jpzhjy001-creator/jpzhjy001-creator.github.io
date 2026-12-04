@@ -5008,6 +5008,7 @@ function viewReport(){
     <input class="inp" type="number" value="${classCap()}" onchange="db.settings.classCap=Math.max(1,Math.min(20,Number(this.value)||5));saveDB();render()">
     <label class="lb">进门口令（自己记牢，忘了就用默认的 8888）</label>
     <input class="inp" type="text" value="${esc(db.settings.pass || '8888')}" onchange="db.settings.pass=String(this.value||'8888').trim()||'8888';saveDB();toast('口令改成 '+db.settings.pass)">
+    <div class="hint" style="margin-top:8px">这台手机：${keepLeft() ? ('记住了，还有 ' + keepLeft() + ' 天点图标直接进') : '没记住，每次打开都要输口令'}${keepLeft() ? '。<span style="color:#b5566f;cursor:pointer" onclick="gateForget()">忘掉这台手机</span>' : ''}</div>
     <label class="lb">下期哪天开课（排队的人要听这个日子）</label>
     <input class="inp" type="date" id="s_nextterm" value="${nextTerm()}" style="font-size:16px"
       onchange="setNextTermDate(this.value)">
@@ -5733,7 +5734,28 @@ let LAST_MERGE = null;
 /* 口令只做「挡人」用，不加密数据。忘了默认 8888。 */
 function passKey(s){ let h = 0; s = String(s || ''); for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0; return 'p' + h; }
 function passNow(){ return (db && db.settings && db.settings.pass) || '8888'; }
-function gateOK(){ try { return sessionStorage.getItem(UNLOCK_KEY) === '1'; } catch(e){ return true; } }
+const KEEP_KEY = 'yeda_unlock_keep_v1';
+function keepInfo(){ try { return JSON.parse(localStorage.getItem(KEEP_KEY) || 'null'); } catch(e){ return null; } }
+function keepLeft(){ const k = keepInfo(); if (!k || !k.exp) return 0; const d = Number(k.exp) - Date.now(); return d > 0 ? Math.ceil(d / 86400000) : 0; }
+function gateOK(){
+  try { if (sessionStorage.getItem(UNLOCK_KEY) === '1') return true; } catch(e){ return true; }
+  /* 手机清过一次也就没了；口令改过，记住的那张票立刻作废 */
+  const k = keepInfo();
+  if (k && Number(k.exp) > Date.now() && k.ph === passKey(passNow())) return true;
+  return false;
+}
+function gateKeep(on){
+  try { sessionStorage.setItem(UNLOCK_KEY, '1'); } catch(e){}
+  try {
+    if (on) localStorage.setItem(KEEP_KEY, JSON.stringify({ exp: Date.now() + 30 * 86400000, ph: passKey(passNow()) }));
+    else localStorage.removeItem(KEEP_KEY);
+  } catch(e){}
+}
+function gateForget(){
+  try { localStorage.removeItem(KEEP_KEY); sessionStorage.removeItem(UNLOCK_KEY); } catch(e){}
+  toast('这台手机忘掉了，下次要重输口令');
+  setTimeout(function(){ try { location.reload(); } catch(e){} }, 700);
+}
 let BODY0 = '';
 function showLock(){
   if (!BODY0) BODY0 = document.body.innerHTML;
@@ -5744,6 +5766,10 @@ function showLock(){
       <div style="font-size:12px;color:#9b8791;margin-top:5px;line-height:1.7">这是店里的账本，先输口令</div>
       <input id="lockPwd" type="password" inputmode="numeric" autocomplete="off" placeholder="口令"
         style="width:100%;margin-top:14px;padding:12px 14px;font-size:17px;border:1px solid #f0dfe5;border-radius:12px;outline:none;background:#fdf9fb">
+      <div style="display:flex;align-items:flex-start;gap:8px;margin-top:13px;font-size:12.5px;color:#7d6b73;line-height:1.6">
+        <input id="lockKeep" type="checkbox" checked style="width:16px;height:16px;margin-top:2px;accent-color:#c2687f">
+        <label for="lockKeep">这台手机记住我，30 天内点桌面图标直接进，不用再输口令（手机不外借就勾着）</label>
+      </div>
       <div id="lockErr" style="font-size:12px;color:#dd5470;margin-top:7px;height:16px"></div>
       <button onclick="tryUnlock()" style="width:100%;margin-top:6px;padding:13px;font-size:15px;font-weight:600;color:#fff;background:#c2687f;border:0;border-radius:12px">进去</button>
       <div style="font-size:11px;color:#b3a1aa;margin-top:12px;line-height:1.7">第一次用默认口令 8888，进去后在「报表 → 设置」里改掉。</div>
@@ -5756,7 +5782,8 @@ function tryUnlock(){
   const el = document.getElementById('lockPwd'), box = document.getElementById('lockErr');
   const v = (el && el.value) || '';
   if (passKey(v) === passKey(passNow())) {
-    try { sessionStorage.setItem(UNLOCK_KEY, '1'); } catch(e){}
+    const _keep = document.getElementById('lockKeep');
+    gateKeep(!_keep || _keep.checked);
     document.body.innerHTML = BODY0 || '';
     startApp();
   } else if (box) { box.textContent = '口令不对，再试一次'; if (el) { el.value = ''; el.focus(); } }
