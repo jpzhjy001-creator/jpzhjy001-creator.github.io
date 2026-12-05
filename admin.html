@@ -2532,6 +2532,11 @@ function cardOutSum(card, items){
   return (items || []).filter(it => !cardCovers(card, it.n))
     .reduce((s,i) => s + Number(i.p || 0), 0);
 }
+function cardOfOrder(o){
+  const k = (o && o.cardId) ? (db.cards || []).find(x => x && x.id === o.cardId) : null;
+  if (k) return k;
+  return { name: (o && o.cardUsed) || '' };
+}
 function cardsOf(cid){
   return (db.cards || []).filter(x => x && x.cid === cid && Number(x.left) > 0)
     .sort((a,b) => String(a.soldAt||'').localeCompare(String(b.soldAt||'')));
@@ -5326,8 +5331,13 @@ function viewReport(){
   const profit = gross - fixed;
   const pay = {};
   mOrders.forEach(o => { pay[o.pay||'其他'] = (pay[o.pay||'其他']||0) + Number(o.amount||0); });
-  const payRows = Object.keys(pay).length ? Object.entries(pay).map(([k,v]) =>
-    `<div class="kv"><span class="k">${esc(k)}</span><b>¥${money(v)}</b></div>`).join('') : '<div class="empty">本月还没有订单</div>';
+  /* 用次卡做的那几单收的是 0 元：钱在买卡那个月就算过了，这里再列一行「次卡扣 ¥0」只是碍眼 */
+  const payKs = Object.keys(pay).filter(k => Number(pay[k]) !== 0);
+  const payRows = payKs.length ? payKs.map(k =>
+    `<div class="kv"><span class="k">${esc(k)}</span><b>¥${money(pay[k])}</b></div>`).join('')
+    : (mOrders.length
+        ? '<div class="hint">本月做的都是卡里已经收过钱的活，没收新钱。买卡那笔钱算在买卡那个月的流水里。</div>'
+        : '<div class="empty">本月还没有订单</div>');
 
   const srcMap = {};
   mOrders.forEach(o => {
@@ -5344,13 +5354,16 @@ function viewReport(){
 
   const itemMap = {};
   mOrders.forEach(o => (o.items || []).forEach(it => {
-    if (!itemMap[it.n]) itemMap[it.n] = { c:0, rev:0 };
+    if (!itemMap[it.n]) itemMap[it.n] = { c:0, rev:0, cardN:0 };
     itemMap[it.n].c++;
-    itemMap[it.n].rev += Number(it.p || 0);
+    /* 用卡做的那一项，钱在买卡那个月已经收过了；这里再加一遍原价，就等于把同一笔钱算两回 */
+    if (o.cardUsed && cardCovers(cardOfOrder(o), it.n)) itemMap[it.n].cardN++;
+    else itemMap[it.n].rev += Number(it.p || 0);
   }));
   const itemRows = Object.keys(itemMap).length
-    ? Object.entries(itemMap).sort((a,b) => b[1].rev - a[1].rev)
-        .map(([k,v]) => `<div class="kv"><span class="k">${esc(k)} · ${v.c}次</span><b>¥${money(v.rev)}</b></div>`).join('')
+    ? Object.entries(itemMap).sort((a,b) => (b[1].rev - a[1].rev) || (b[1].c - a[1].c))
+        .map(([k,v]) => `<div class="kv"><span class="k">${esc(k)} · ${v.c}次${v.cardN ? ` <span style="color:var(--muted);font-weight:400">（含用卡 ${v.cardN} 次）</span>` : ''}</span><b>${v.rev ? '¥' + money(v.rev) : (v.cardN ? '卡付' : '¥0')}</b></div>`).join('')
+        + (Object.keys(itemMap).some(k => itemMap[k].cardN) ? '<div class="hint">「卡付」是客人的次卡顶掉的，钱在买卡那个月已经算过，不重复计入流水。</div>' : '')
     : '<div class="empty">本月还没有项目数据</div>';
 
   const mRec = (db.recharges || []).filter(r => r.date.slice(0,7) === m);
