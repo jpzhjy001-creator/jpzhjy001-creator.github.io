@@ -2470,6 +2470,8 @@ function openRefund(id){
   const c = db.customers.find(x => x.id === id);
   if (!c) { toast('先把客户档案保存一下'); return; }
   const bal = Math.round((Number(c.balance)||0) * 100) / 100;
+  const principal = Math.max(0, Math.round((Number(c.rechargeTotal)||0) * 100) / 100);
+  const gift = Math.max(0, Math.round((bal - principal) * 100) / 100);
   if (bal <= 0) { toast('她卡里现在是 ¥0，没有可退的钱'); return; }
   $('#modal').innerHTML = `
   <div class="modal" onclick="if(event.target===this)closeModal()">
@@ -2479,6 +2481,8 @@ function openRefund(id){
         <div class="x" onclick="closeModal()">✕</div>
       </div>
       <div class="kv"><span class="k">卡里现在</span><b>¥${money(bal)}</b></div>
+      <div class="kv"><span class="k">其中她真付过的本金</span><b>¥${money(Math.min(bal, principal))}</b></div>
+      ${gift > 0 ? `<div class="kv"><span class="k">充值时送的（她没付过钱）</span><b style="color:#c4707f">¥${money(gift)}</b></div>` : ''}
       <div class="kv"><span class="k">累计充过</span><b>¥${money(c.rechargeTotal||0)}</b></div>
       <label class="lb">这次退她多少</label>
       <input class="inp" id="r_refund" type="number" inputmode="decimal" placeholder="${bal}" oninput="rfFill(this.value)">
@@ -2488,6 +2492,7 @@ function openRefund(id){
       <label class="lb">为什么退 / 怎么退的</label>
       <input class="inp" id="r_rnote" placeholder="如：微信原路退回、搬走了不来了">
       <button class="btn" style="margin-top:16px" onclick="doRefund('${id}')">确认退给她</button>
+      ${gift > 0 ? `<div class="hint" style="color:#8a6118">全退 ¥${money(bal)} 里有 ¥${money(gift)} 是当初送的，她没为这笔付过钱；不想退送的那部分，就把金额改成 ¥${money(Math.min(bal, principal))}。</div>` : ''}
       <div class="hint">退的钱从卡里扣掉，不算当月营收也不算退单；她以后再来充，等级按充过的重新算。</div>
     </div>
   </div>`;
@@ -2502,15 +2507,18 @@ function doRefund(id){
   const bal = Math.round((Number(c.balance)||0) * 100) / 100;
   const amt = Math.round((Number($('#r_refund').value) || 0) * 100) / 100;
   const note = ($('#r_rnote').value || '').trim();
+  const principal0 = Math.max(0, Math.round((Number(c.rechargeTotal)||0) * 100) / 100);
+  const giftOut = Math.max(0, Math.round((amt - principal0) * 100) / 100);
   if (!(amt > 0)) { toast('填一下退多少'); return; }
   if (amt > bal + 0.001) { toast('她卡里只有 ¥' + money(bal) + '，退不了这么多'); return; }
   c.balance = Math.round((bal - amt) * 100) / 100;
   c.rechargeTotal = Math.max(0, Math.round(((Number(c.rechargeTotal)||0) - amt) * 100) / 100);
   db.recharges = db.recharges || [];
   db.recharges.push({ id: uid(), cid: c.id, name: c.name, date: TODAY(), kind: 'refund',
-    amount: -amt, bonus: 0, note: note || '退卡' });
+    amount: -amt, bonus: 0, bonusOut: giftOut, note: note || '退卡' });
   saveDB(); closeModal(); render();
-  toast('已退 ' + money(amt) + '，卡里还剩 ' + money(c.balance));
+  toast(giftOut > 0 ? '已退 ' + money(amt) + '，其中 ' + money(giftOut) + ' 是当初送的；卡里还剩 ' + money(c.balance)
+    : '已退 ' + money(amt) + '，卡里还剩 ' + money(c.balance));
 }
 
 /* ========== 次卡：卖出去几次，来一次扣一次 ========== */
@@ -5370,6 +5378,7 @@ function viewReport(){
   const mRecSum = mRec.reduce((s,r) => s + Number(r.amount||0), 0);
   const mRecPeople = new Set(mRec.filter(r => Number(r.amount) > 0).map(r => r.cid)).size;
   const mRecBackPeople = new Set(mRec.filter(r => Number(r.amount) < 0).map(r => r.cid)).size;
+  const mRecGift = Math.round(mRec.reduce((s,r) => s + (Number(r.bonusOut)||0), 0) * 100) / 100;
 
   const balTotal = db.customers.reduce((s,c)=>s + (Number(c.balance)||0), 0);
   const due = dueList().length;
@@ -5558,6 +5567,9 @@ function viewReport(){
     <div class="kv"><span class="k">储值余额合计（你的负债）</span><b>¥${money(balTotal)}</b></div>
     ${mRecSum < 0
       ? `<div class="kv"><span class="k">本月退卡（${mRecBackPeople}人退，净退）</span><b style="color:#c4707f">-¥${money(Math.abs(mRecSum))}</b></div>`
+        + (mRecGift > 0 ? (mRecGift >= Math.abs(mRecSum) - 0.005
+          ? `<div class="hint">本月退出去的 ¥${money(Math.abs(mRecSum))} 全是当初充值时送的——她没为这笔钱付过现金，退出去就是店里贴的。</div>`
+          : `<div class="hint">这 ¥${money(Math.abs(mRecSum))} 里有 ¥${money(mRecGift)} 是当初充值时送的——她没为这笔钱付过现金，退出去就是店里贴的。</div>`) : '')
       : `<div class="kv"><span class="k">本月新充卡（${mRecPeople}人，预收款）</span><b style="color:var(--green)">¥${money(mRecSum)}</b></div>`}
     <div class="kv"><span class="k">本月美甲师提成（按流水 ${Math.round((Number(db.settings.commission)||0)*100)}%）</span><b>¥${money(rev*(Number(db.settings.commission)||0))}</b></div>
     <div class="kv"><span class="k">该催的客人</span><b>${due} 人</b></div>
