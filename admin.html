@@ -3100,6 +3100,11 @@ function submitBill(){
 }
 
 /* 开错了能改、能删 */
+function orderLastDateOf(cid){
+  let m = '';
+  (db.orders||[]).forEach(o => { if (o && o.cid === cid && o.date && o.date > m) m = o.date; });
+  return m;
+}
 function openEditOrder(oid){
   const o = db.orders.find(x => x.id === oid);
   if (!o) { toast('找不到这单'); return; }
@@ -3112,12 +3117,16 @@ function openEditOrder(oid){
         <div class="x" onclick="closeModal()">✕</div>
       </div>
       <div class="hint" style="margin-bottom:10px">${esc(o.name||'')} · ${esc(pn)}</div>
+      <label class="lb">这一单算谁的</label>
+      <select class="inp" id="o_cust">${db.customers.slice().sort((a,b)=>String(a.name||'').localeCompare(String(b.name||''),'zh')).map(x=>`<option value="${esc(x.id)}"${x.id===o.cid?' selected':''}>${esc(x.name||'')}${x.phone?' · '+esc(x.phone):''}</option>`).join('')}</select>
       <label class="lb">日期</label>
       <input class="inp" id="o_date" type="date" value="${esc(o.date)}">
       <label class="lb">实收金额（元）</label>
       <input class="inp" id="o_amount" type="number" inputmode="decimal" value="${Number(o.amount)||0}">
       <label class="lb">怎么收的</label>
-      <select class="inp" id="o_pay">${PAYS.map(p=>`<option${p===o.pay?' selected':''}>${p}</option>`).join('')}</select>
+      ${(o.cardId || (o.pay||'') === '次卡扣')
+        ? `<input class="inp" id="o_pay" value="次卡扣" disabled>`
+        : `<select class="inp" id="o_pay">${PAYS.map(p=>`<option${p===o.pay?' selected':''}>${p}</option>`).join('')}</select>`}
       <label class="lb">备注</label>
       <input class="inp" id="o_note" value="${esc(o.note||'')}" placeholder="可不填">
       <button class="btn" style="margin-top:14px" onclick="saveOrder('${o.id}')">保存</button>
@@ -3131,12 +3140,47 @@ function saveOrder(oid){
   if (!o) { toast('找不到这单'); return; }
   const d = ($('#o_date')||{}).value || o.date;
   const amt = Number(($('#o_amount')||{}).value);
-  if (!(amt > 0)) { toast('金额要大于 0'); return; }
+  /* 用次卡做的单本来就不收钱（0 元），别拿「金额要大于 0」把整张单子锁死 */
+  const isCardOrder = !!o.cardId || (o.pay || '') === '次卡扣';
+  if (!(amt > 0) && !(isCardOrder && amt >= 0)) { toast('金额要大于 0'); return; }
   const c = db.customers.find(x => x.id === o.cid);
   const old = Number(o.amount) || 0;
   const oldDate = o.date;
   const oldPay = o.pay || '';
   const newPay = ($('#o_pay')||{}).value || o.pay;
+  const newCid = ($('#o_cust')||{}).value || o.cid;
+  const moving = newCid !== o.cid;
+  const nc = moving ? db.customers.find(x => x.id === newCid) : c;
+  if (moving) {
+    /* 记错人的单：从原来那位身上摘下来，挂到对的人名下，两边账都要跟着动 */
+    if (o.cardId) { toast('这单是用次卡做的，换人会跟卡里的次数对不上；先删了这一单，再给对的人开'); return; }
+    if (!nc) { toast('找不到要换过去的那位客人'); return; }
+    if (newPay === '储值扣款' && (Number(nc.balance)||0) < amt) {
+      toast('她卡里只剩 ' + money(nc.balance) + '，这单要扣 ' + money(amt)); return;
+    }
+    if (c) {
+      if (oldPay === '储值扣款') c.balance = Math.round(((Number(c.balance)||0) + old) * 100) / 100;
+      c.totalSpent = Math.max(0, Math.round(((Number(c.totalSpent)||0) - old) * 100) / 100);
+      c.visits = Math.max(0, (Number(c.visits)||0) - 1);
+    }
+    o.cid = newCid; o.name = nc.name;
+    o.date = d; o.amount = amt; o.pay = newPay;
+    o.note = ($('#o_note')||{}).value || '';
+    if (c) {
+      /* 挪走之后她名下可能一单都不剩：最近到店日和下次该来日要跟着清空，不能留着旧日期 */
+      const ld = orderLastDateOf(c.id);
+      c.lastVisit = ld || '';
+      c.nextDue = ld ? addDays(ld, Number(db.settings.cycleDays)||35) : '';
+    }
+    if (newPay === '储值扣款') nc.balance = Math.round(((Number(nc.balance)||0) - amt) * 100) / 100;
+    nc.totalSpent = Math.round(((Number(nc.totalSpent)||0) + amt) * 100) / 100;
+    nc.visits = (Number(nc.visits)||0) + 1;
+    if (!nc.firstVisit) nc.firstVisit = d;
+    if (!nc.lastVisit || d > nc.lastVisit) { nc.lastVisit = d; nc.nextDue = addDays(d, Number(db.settings.cycleDays)||35); }
+    saveDB(); closeModal(); render();
+    toast('这一单改到 ' + nc.name + ' 名下了，' + money(amt));
+    return;
+  }
   /* 改金额、改收钱方式：储值扣款这头的钱要跟着动。以前这里一动不动，
      把 500 改成 300 她卡里还是白少 200；把微信改成储值扣款等于白做一单。 */
   const wasBal = oldPay === '储值扣款' ? old : 0;
