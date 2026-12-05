@@ -3105,10 +3105,57 @@ function orderLastDateOf(cid){
   (db.orders||[]).forEach(o => { if (o && o.cid === cid && o.date && o.date > m) m = o.date; });
   return m;
 }
+var OE_ITEMS = [], OE_OPEN = false;
+function oeMoney(){
+  return Math.round(OE_ITEMS.reduce((a, i) => a + Number(i.p || 0), 0) * 100) / 100;
+}
+function oeChipsHTML(){
+  /* 收起时只显示这一单选了什么（19 项全铺开会把「保存」挤到屏幕外面去） */
+  if (!OE_OPEN) {
+    const picked = OE_ITEMS.map(it => `<span class="chip on">${esc(it.n)} ${it.p}</span>`).join('')
+      || '<span class="hint">还没选她做了什么</span>';
+    return picked + `<span class="chip" style="border-style:dashed;color:var(--deep)" onclick="oeOpen()">＋ 换项目</span>`;
+  }
+  return SERVICES.map((s, i) => {
+    const on = OE_ITEMS.some(x => x.n === s.n);
+    return `<span class="chip ${on ? 'on' : ''}" onclick="oeToggle(${i})">${esc(s.n)} ${s.p}</span>`;
+  }).join('')
+    + OE_ITEMS.filter(it => !SERVICES.some(s => s.n === it.n))
+      .map(it => `<span class="chip on" onclick="oeRemove('${esc(it.n)}')">${esc(it.n)} ${it.p} ✕</span>`).join('')
+    + `<span class="chip" style="border-style:dashed;color:var(--deep)" onclick="oeAdd()">＋ 自定义</span>`
+    + `<span class="chip" style="border-style:dashed" onclick="oeClose()">收起来</span>`;
+}
+function oeOpen(){ OE_OPEN = true; oeRender(); }
+function oeClose(){ OE_OPEN = false; oeRender(); }
+function oeHint(){
+  return '按价目合计 ¥' + money(oeMoney()) + '（实收自己填，两边不必须一样）';
+}
+function oeRender(){
+  const b = $('#o_items'); if (b) b.innerHTML = oeChipsHTML();
+  const h = $('#o_items_hint'); if (h) h.innerHTML = oeHint();
+}
+function oeToggle(i){
+  const n = SERVICES[i].n;
+  const k = OE_ITEMS.findIndex(x => x.n === n);
+  if (k >= 0) OE_ITEMS.splice(k, 1);
+  else OE_ITEMS.push({ n: SERVICES[i].n, p: SERVICES[i].p });
+  oeRender();
+}
+function oeRemove(n){ OE_ITEMS = OE_ITEMS.filter(x => x.n !== n); oeRender(); }
+function oeAdd(){
+  const n = prompt('项目名称（比如：贴钻、脚甲护理、卡通手绘）');
+  if (!n) return;
+  const p = prompt('价格（元）', '0');
+  OE_ITEMS.push({ n: n.trim(), p: Number(p) || 0 });
+  oeRender();
+}
 function openEditOrder(oid){
   const o = db.orders.find(x => x.id === oid);
   if (!o) { toast('找不到这单'); return; }
   const pn = (o.items||[]).map(i=>i.n).join('、') || '服务';
+  const isCard = !!o.cardId || (o.pay || '') === '次卡扣';
+  OE_ITEMS = (o.items||[]).map(x => ({ n: x.n, p: Number(x.p || 0) }));
+  OE_OPEN = false;
   $('#modal').innerHTML = `
   <div class="modal" onclick="if(event.target===this)closeModal()">
     <div class="sheet">
@@ -3121,6 +3168,12 @@ function openEditOrder(oid){
       <select class="inp" id="o_cust">${db.customers.slice().sort((a,b)=>String(a.name||'').localeCompare(String(b.name||''),'zh')).map(x=>`<option value="${esc(x.id)}"${x.id===o.cid?' selected':''}>${esc(x.name||'')}${x.phone?' · '+esc(x.phone):''}</option>`).join('')}</select>
       <label class="lb">日期</label>
       <input class="inp" id="o_date" type="date" value="${esc(o.date)}">
+      <label class="lb">做了哪几项</label>
+      ${isCard
+        ? `<div class="chips">${(o.items||[]).map(it=>`<span class="chip on" style="opacity:.6">${esc(it.n)}</span>`).join('') || '<span class="hint">这单没记项目</span>'}</div>
+           <div class="hint" style="margin-top:5px">这单是用次卡扣的，项目跟卡里的次数绑着；要改项目，先把这一单删了，再按对的项目给她重开一张。</div>`
+        : `<div class="chips" id="o_items">${oeChipsHTML()}</div>
+           <div class="hint" id="o_items_hint" style="margin-top:5px">${oeHint()}</div>`}
       <label class="lb">实收金额（元）</label>
       <input class="inp" id="o_amount" type="number" inputmode="decimal" value="${Number(o.amount)||0}">
       <label class="lb">怎么收的</label>
@@ -3143,6 +3196,9 @@ function saveOrder(oid){
   /* 用次卡做的单本来就不收钱（0 元），别拿「金额要大于 0」把整张单子锁死 */
   const isCardOrder = !!o.cardId || (o.pay || '') === '次卡扣';
   if (!(amt > 0) && !(isCardOrder && amt >= 0)) { toast('金额要大于 0'); return; }
+  /* 她到底做了什么：以前这单只能删了重开，项目排行就跟着歪 */
+  const newItems = (OE_ITEMS || []).map(x => ({ n: x.n, p: Number(x.p || 0) }));
+  if (!isCardOrder && !newItems.length) { toast('至少选一项她做了什么'); return; }
   const c = db.customers.find(x => x.id === o.cid);
   const old = Number(o.amount) || 0;
   const oldDate = o.date;
@@ -3165,6 +3221,7 @@ function saveOrder(oid){
     }
     o.cid = newCid; o.name = nc.name;
     o.date = d; o.amount = amt; o.pay = newPay;
+    if (!isCardOrder) o.items = newItems;
     o.note = ($('#o_note')||{}).value || '';
     if (c) {
       /* 挪走之后她名下可能一单都不剩：最近到店日和下次该来日要跟着清空，不能留着旧日期 */
@@ -3193,6 +3250,7 @@ function saveOrder(oid){
   }
   o.date = d; o.amount = amt;
   o.pay = newPay;
+  if (!isCardOrder) o.items = newItems;
   o.note = ($('#o_note')||{}).value || '';
   if (c) {
     if (amt !== old) c.totalSpent = Math.round(((c.totalSpent||0) - old + amt) * 100) / 100;
