@@ -2639,7 +2639,8 @@ function submitBill(){
 function openEditOrder(oid){
   const o = db.orders.find(x => x.id === oid);
   if (!o) { toast('找不到这单'); return; }
-  const pn = (o.items||[]).map(i=>i.n).join('、') || '服务';
+  ui.editOid = oid;
+  ui.editItems = (o.items||[]).map(i => ({ n: i.n || '服务', p: Number(i.p) || 0 }));
   $('#modal').innerHTML = `
   <div class="modal" onclick="if(event.target===this)closeModal()">
     <div class="sheet">
@@ -2647,11 +2648,26 @@ function openEditOrder(oid){
         <div style="font-size:17px;font-weight:600">改这一单</div>
         <div class="x" onclick="closeModal()">✕</div>
       </div>
-      <div class="hint" style="margin-bottom:10px">${esc(o.name||'')} · ${esc(pn)}</div>
+      <div class="hint" style="margin-bottom:10px">${esc(o.name||'')}</div>
       <label class="lb">日期</label>
       <input class="inp" id="o_date" type="date" value="${esc(o.date)}">
+      <label class="lb">项目明细</label>
+      <div id="o_items"></div>
+      <div style="display:flex;gap:8px;margin-top:6px">
+        <select class="inp" id="o_add_svc" style="flex:1;margin:0">
+          <option value="">从价目里挑一项…</option>
+          ${SERVICES.map((s,i)=>`<option value="${i}">${esc(s.n)} ¥${s.p}</option>`).join('')}
+        </select>
+        <button class="btn ghost mini" style="width:70px" onclick="editItemAddSvc()">加上</button>
+      </div>
+      <div style="display:flex;gap:8px;margin-top:6px">
+        <input class="inp" id="o_add_name" style="flex:1;margin:0" placeholder="别的项目（自己写）">
+        <input class="inp" id="o_add_price" style="width:80px;margin:0" type="number" inputmode="decimal" placeholder="价格">
+        <button class="btn ghost mini" style="width:70px" onclick="editItemAddCustom()">加上</button>
+      </div>
       <label class="lb">实收金额（元）</label>
-      <input class="inp" id="o_amount" type="number" inputmode="decimal" value="${Number(o.amount)||0}">
+      <input class="inp" id="o_amount" type="number" inputmode="decimal" value="${Number(o.amount)||0}" oninput="editDiff()">
+      <div class="hint" id="o_diff" style="margin-top:-4px"></div>
       <label class="lb">怎么收的</label>
       <select class="inp" id="o_pay">${PAYS.map(p=>`<option${p===o.pay?' selected':''}>${p}</option>`).join('')}</select>
       <label class="lb">备注</label>
@@ -2660,6 +2676,62 @@ function openEditOrder(oid){
       <button class="btn ghost" style="margin-top:8px;color:var(--red);border-color:#f3d5dc" onclick="delOrder('${o.id}')">删掉这一单</button>
     </div>
   </div>`;
+  editOrderRender();
+}
+
+function editOrderRender(){
+  const sum = (ui.editItems||[]).reduce((s,i) => s + Number(i.p||0), 0);
+  const rows = (ui.editItems||[]).map((it,idx) => `
+    <div style="display:flex;gap:8px;align-items:center;margin-bottom:6px">
+      <div style="flex:1;font-size:13px;color:#3a2a31">${esc(it.n)}</div>
+      <input class="inp" style="width:86px;margin:0" type="number" inputmode="decimal" value="${Number(it.p)||0}" oninput="editItemPrice(${idx}, this.value)">
+      <button class="btn ghost mini" style="width:36px;color:var(--red)" onclick="editItemDel(${idx})">✕</button>
+    </div>`).join('') || '<div class="hint" style="margin:2px 0 6px">这单还没记明细，可以从下面加上</div>';
+  const el = $('#o_items');
+  if (el) el.innerHTML = rows + `<div style="font-size:11.5px;color:#8a7f85;margin:2px 0 4px">明细合计 <b style="color:#3a2a31">¥${money(sum)}</b> · ${(ui.editItems||[]).length} 项</div>`;
+  editDiff();
+}
+function editDiff(){
+  const sum = (ui.editItems||[]).reduce((s,i) => s + Number(i.p||0), 0);
+  const amt = Number(($('#o_amount')||{}).value) || 0;
+  const d = Math.round((amt - sum) * 100) / 100;
+  const el = $('#o_diff');
+  if (!el) return;
+  el.innerHTML = d === 0
+    ? '跟明细一致'
+    : (d < 0 ? '实收比明细少 <b>¥' + money(-d) + '</b>，算让价；报表按实收算'
+             : '实收比明细多 <b>¥' + money(d) + '</b>，多出来的没记在明细里');
+  el.style.color = d < 0 ? '#b4623f' : (d > 0 ? '#5e4f8a' : '#8a7f85');
+}
+function editItemPrice(idx, v){
+  if (!ui.editItems || !ui.editItems[idx]) return;
+  ui.editItems[idx].p = Number(v) || 0;
+  editOrderRender();
+}
+function editItemDel(idx){
+  if (!ui.editItems) return;
+  ui.editItems.splice(idx, 1);
+  editOrderRender();
+}
+function editItemAddSvc(){
+  const sel = $('#o_add_svc');
+  const i = sel ? Number(sel.value) : NaN;
+  if (!(i >= 0) || !SERVICES[i]) { toast('先在上面挑一项'); return; }
+  ui.editItems.push({ n: SERVICES[i].n, p: Number(SERVICES[i].p) || 0 });
+  const amt = $('#o_amount');
+  if (amt) amt.value = (ui.editItems||[]).reduce((s,x) => s + Number(x.p||0), 0);
+  editOrderRender();
+}
+function editItemAddCustom(){
+  const n = (($('#o_add_name')||{}).value || '').trim();
+  const p = Number(($('#o_add_price')||{}).value) || 0;
+  if (!n) { toast('写个名字'); return; }
+  ui.editItems.push({ n: n, p: p });
+  if ($('#o_add_name')) $('#o_add_name').value = '';
+  if ($('#o_add_price')) $('#o_add_price').value = '';
+  const amt = $('#o_amount');
+  if (amt) amt.value = (ui.editItems||[]).reduce((s,x) => s + Number(x.p||0), 0);
+  editOrderRender();
 }
 
 function saveOrder(oid){
@@ -2668,10 +2740,13 @@ function saveOrder(oid){
   const d = ($('#o_date')||{}).value || o.date;
   const amt = Number(($('#o_amount')||{}).value);
   if (!(amt > 0)) { toast('金额要大于 0'); return; }
+  const items = (ui.editItems||[]).filter(it => it && it.n && it.n.trim())
+    .map(it => ({ n: it.n.trim(), p: Math.round((Number(it.p)||0) * 100) / 100 }));
   const c = db.customers.find(x => x.id === o.cid);
   const old = Number(o.amount) || 0;
   const oldDate = o.date;
   o.date = d; o.amount = amt;
+  o.items = items;
   o.pay = ($('#o_pay')||{}).value || o.pay;
   o.note = ($('#o_note')||{}).value || '';
   if (c) {
@@ -2681,7 +2756,10 @@ function saveOrder(oid){
       c.nextDue = addDays(d, Number(db.settings.cycleDays)||35);
     }
   }
-  saveDB(); closeModal(); render(); toast('改好了，' + money(amt));
+  const sum = items.reduce((s,i) => s + Number(i.p||0), 0);
+  saveDB(); closeModal(); render();
+  const gap = Math.round((amt - sum) * 100) / 100;
+  toast('改好了，' + money(amt) + (gap < 0 ? '（让价 ' + money(-gap) + '）' : (gap > 0 ? '（明细只记了 ' + money(sum) + '）' : '')));
 }
 
 const CUST_HIST_DAYS = 7, CUST_HIST_MAX = 30;
