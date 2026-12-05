@@ -895,7 +895,7 @@ function render(){
   $('#topdate').textContent = (() => { const d = new Date(); return (d.getMonth()+1)+'月'+d.getDate()+'日 周'+WK[d.getDay()]; })();
   const view = { today:viewToday, customers:viewCustomers, bill:viewBill, appts:viewAppts, train:viewTrain, report:viewReport }[ui.tab];
   IN_RENDER = true;
-  $('#app').innerHTML = (ui.tab === 'today' ? (corruptBar() + lostBar() + awayBar() + bakNudgeBar() + inboxErrBar() + relayBar() + inboxBar() + notiBar() + pwaHint() + wxBar() + remindBar()) : '') + saveFailBar() + cloudWarnBar() + view();
+  $('#app').innerHTML = (ui.tab === 'today' ? (corruptBar() + lostBar() + awayBar() + preRestoreHTML() + bakNudgeBar() + inboxErrBar() + relayBar() + inboxBar() + notiBar() + pwaHint() + wxBar() + remindBar()) : '') + saveFailBar() + cloudWarnBar() + view();
   IN_RENDER = false;
   $$('.nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === ui.tab));
   if (ui.tab === 'bill') updateBillSum();
@@ -6152,7 +6152,59 @@ function recomputeCust(){
     if (a.rcSeen) c.rechargeTotal = Math.max(0, Math.round(a.rc*100)/100);
   });
 }
+/* 从备份恢复之前，先把「这台手机现在这份」留一份。
+   老板娘最容易犯的错：备份是三天前的，她今天已经记了两单，一恢复这两单就没了。
+   留底不替她做决定，只是让她 7 天内能点一下撤回。 */
+const PRE_RESTORE_KEY = 'yeda_pre_restore_v1', PRE_RESTORE_DAYS = 7;
+function preRestoreSave(){
+  try {
+    const cur = (db && (db.orders || []).length + (db.customers || []).length) ? db : null;
+    if (!cur) return false;
+    const pack = JSON.stringify({ at: Date.now(), day: TODAY(), db: JSON.stringify(db) });
+    localStorage.setItem(PRE_RESTORE_KEY, pack);
+    return true;
+  } catch(e){ return false; }
+}
+function preRestoreGet(){
+  let o = null;
+  try { o = JSON.parse(localStorage.getItem(PRE_RESTORE_KEY) || ''); } catch(e){ return null; }
+  if (!o || !o.db || !o.at) return null;
+  if (diffDays(String(o.day || ''), TODAY()) > PRE_RESTORE_DAYS) return null;
+  return o;
+}
+function preRestoreDrop(){ try { localStorage.removeItem(PRE_RESTORE_KEY); } catch(e){} }
+function preRestoreHTML(){
+  const o = preRestoreGet();
+  if (!o) return '';
+  let od = null; try { od = JSON.parse(o.db); } catch(e){ return ''; }
+  const no = (od.orders || []).length, nc = (od.customers || []).length;
+  return `<div class="card" style="background:#fffdf6;border:1px solid #f0e2c2;padding:12px 13px">
+    <div style="font-size:12px;font-weight:700;color:#9a6a1e">刚才从备份恢复过，现在是备份里的账</div>
+    <div style="font-size:11.5px;line-height:1.75;color:#8a6f38;margin-top:3px">恢复之前这台有 ${no} 单、${nc} 位客人，我先替你留了一份（${esc(String(o.day || '').slice(5))} 那天留的，${PRE_RESTORE_DAYS} 天内都能退回）。要是恢复错了，点撤回就回来。</div>
+    <div style="display:flex;gap:8px;margin-top:9px">
+      <button class="btn mini" style="margin:0" onclick="undoRestore()">撤回，用回原来那份</button>
+      <button class="btn ghost mini" style="margin:0" onclick="preRestoreDrop(); render(); toast('那份留底清掉了')">不用了，清掉</button>
+    </div>
+  </div>`;
+}
+function undoRestore(){
+  const o = preRestoreGet();
+  if (!o) { toast('那份留底已经过期了，找不到了'); render(); return; }
+  let od = null; try { od = JSON.parse(o.db); } catch(e){ od = null; }
+  if (!od || !od.customers) { toast('留底读不出来'); return; }
+  if (!confirm('撤回这次的恢复？\n\n会退回成 ' + String(o.day || '').slice(5) + ' 那份账（' + (od.orders||[]).length + ' 单、' + (od.customers||[]).length + ' 位客人）。\n现在屏幕上这些（备份里的）会换掉。')) return;
+  const base = defaultDB();
+  db = Object.assign(base, od);
+  db.settings = Object.assign(base.settings, od.settings || {});
+  ['customers','orders','appointments','recharges','students','leads','cards','trash','custHist'].forEach(k => { db[k] = Array.isArray(od[k]) ? od[k] : []; });
+  db.postLog = od.postLog || {};
+  DB_BROKEN = false;
+  preRestoreDrop();
+  saveDB(); render();
+  toast('撤回来了：' + db.orders.length + ' 单、' + db.customers.length + ' 位客人');
+}
 function applyObj(obj, mode){
+  const hadPre = preRestoreSave();
   if (mode === 'over') {
     const base = defaultDB();
     db = Object.assign(base, obj);
@@ -6166,7 +6218,7 @@ function applyObj(obj, mode){
     db.cards = Array.isArray(obj.cards) ? obj.cards : [];
     DB_BROKEN = false;
     saveDB(); render();
-    toast('已覆盖：' + db.customers.length + ' 个客户、' + db.orders.length + ' 单');
+    toast('已覆盖：' + db.customers.length + ' 个客户、' + db.orders.length + ' 单' + (hadPre ? '；恢复前那份留底了，首页能撤回' : ''));
     return;
   }
   const r = mergeDB(obj);
@@ -6176,6 +6228,7 @@ function applyObj(obj, mode){
   if (r.ordSkip) extra += '；' + r.ordSkip + ' 单你删过，没合回来（报表里能救）';
   if (r.cusSkip) extra += '；' + r.cusSkip + ' 位客户你删过，没合回来';
   if (r.ordDrop) extra += '；' + r.ordDrop + ' 单是另一台删掉的，这里也跟着删了（7 天内还能救）';
+  if (hadPre) preRestoreDrop();   /* 合并不会丢东西，用不上留底 */
   toast('合并好了：多出 ' + r.ord + ' 单、' + r.cus + ' 个客户' + extra);
 }
 function download(name, content, type){
@@ -6320,7 +6373,8 @@ function askSyncMode(mergeCb, overCb){
     <div class="sheet">
       <div class="sheetBar"></div>
       <div class="sheetTitle">这份备份怎么放进来</div>
-      <div class="hint">这台手机现在也有单。选「合并」两边都留着；选「覆盖」这台的会被备份整个替掉（这台上新开的单会不见）。</div>
+      <div class="hint">这台手机现在也有 ${(db.orders||[]).length} 单、${(db.customers||[]).length} 位客人。选「合并」两边都留着；选「覆盖」这台的会被备份整个替掉。</div>
+      <div class="hint" style="color:#8a6118">选「覆盖」之前，我会先替你把这台现在这份留一份，7 天内首页能点撤回，不怕点错。开着云端同步的话，云端上的单下次也会合回来，丢不了。</div>
       <button class="btn" style="margin-top:12px" onclick="__doSync('merge')">合并进来（不丢单）</button>
       <button class="btn ghost" style="margin-top:8px;font-size:12.5px;color:#8a6118" onclick="__doSync('over')">覆盖这台</button>
       <button class="btn ghost" style="margin-top:8px" onclick="closeModal()">取消</button>
