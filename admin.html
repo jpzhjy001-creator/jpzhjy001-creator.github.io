@@ -2020,6 +2020,29 @@ function dupStuGroups(){
   });
   return Object.keys(g).filter(k => g[k].length > 1).map(k => ({ key: k, list: g[k] }));
 }
+/* 学员同名不同号：名字一样、手机号互不相同。换号重报、家长留了另一个号都会这样。
+   只报告；弹窗里再问一句「确认真是同一个人」。 */
+function stuNameGroups(){
+  const g = {};
+  (db.students||[]).forEach(s => {
+    const n = nameKey(s.name);
+    if (n.length < 2) return;
+    if (n === '未填名字' || n === '学员') return;
+    const k = phoneKey(s.phone);
+    if (k.length < 7) return;
+    (g[n] = g[n] || []).push(s);
+  });
+  return Object.keys(g).filter(n => {
+    const l = g[n];
+    if (l.length < 2) return false;
+    const ks = l.map(s => phoneKey(s.phone));
+    return new Set(ks).size === ks.length;
+  }).map(n => ({ key: 'n:' + n, kind: 'name', name: n, list: g[n] }));
+}
+function stuAllDupGroups(){
+  return dupStuGroups().map(g => ({ key: 'p:' + g.key, kind: 'phone', list: g.list }))
+    .concat(stuNameGroups());
+}
 function stuMergeBakList(){
   try { const a = JSON.parse(localStorage.getItem(STU_MERGE_BAK_KEY) || '[]');
     return Array.isArray(a) ? a.filter(x => x && x.at && x.keep) : []; } catch(e) { return []; }
@@ -2037,7 +2060,8 @@ function stuMergeBakPop(){
 }
 function dupStuHTML(){
   const gs = dupStuGroups();
-  if (!gs.length) return '';
+  const ng = stuNameGroups();
+  if (!gs.length && !ng.length) return '';
   const bak = stuMergeBakGet();
   const extra = gs.reduce((n,g) => n + g.list.length - 1, 0);
   const rows = gs.slice(0, 20).map(g => {
@@ -2045,32 +2069,44 @@ function dupStuHTML(){
       const st = stuStats(s);
       return esc(s.name || '未填名字') + ' · ' + esc(s.status || '') + ' · 已收 ¥' + money(st.paid) + (st.owe > 0 ? '（欠 ¥' + money(st.owe) + '）' : '');
     }).join('　|　');
-    return `<div class="kv"><span class="k">${esc(g.list[0].phone || g.key)}<br><span style="font-size:11px;color:var(--muted);line-height:1.7">${seg}</span></span><button class="btn ghost mini" style="flex:none;margin:0;font-size:12px;padding:7px 12px" onclick="openStuMerge('${g.key}')">看怎么合</button></div>`;
+    return `<div class="kv"><span class="k">${esc(g.list[0].phone || g.key)}<br><span style="font-size:11px;color:var(--muted);line-height:1.7">${seg}</span></span><button class="btn ghost mini" style="flex:none;margin:0;font-size:12px;padding:7px 12px" onclick="openStuMerge('p:${g.key}')">看怎么合</button></div>`;
+  }).join('');
+  const nrows = ng.slice(0, 20).map(g => {
+    const seg = g.list.map(s => {
+      const st = stuStats(s);
+      return esc(s.phone || '没留号') + ' · ' + esc(s.status || '') + ' · 已收 ¥' + money(st.paid) + (st.owe > 0 ? '（欠 ¥' + money(st.owe) + '）' : '');
+    }).join('　|　');
+    return `<div class="kv"><span class="k">${esc(g.name)}<br><span style="font-size:11px;color:var(--muted);line-height:1.7">${seg}</span></span><button class="btn ghost mini" style="flex:none;margin:0;font-size:12px;padding:7px 12px" onclick="openStuMerge('${g.key}')">看看是不是一个人</button></div>`;
   }).join('');
   return `<div class="card" style="background:#f8f6ff;border:1px solid #e2dbf5">
-    <div style="font-weight:700;font-size:13.5px;margin-bottom:6px;color:#5e4f8a">有 ${extra} 份学员档案是同一个手机号</div>
+    ${gs.length ? `<div style="font-weight:700;font-size:13.5px;margin-bottom:6px;color:#5e4f8a">有 ${extra} 份学员档案是同一个手机号</div>
     <div style="font-size:12px;color:var(--muted);margin-bottom:8px;line-height:1.65">一个人被建过两次档，学费和打卡就分在两处记，看谁都像没学完。这里只把情况列出来，合不合、留哪份都由你自己点，系统不会自己合，也不会动任何一笔钱。</div>
     ${rows}
-    ${gs.length > 20 ? '<div class="hint">先列前 20 组，合掉一些再回来看就轮到后面的。</div>' : ''}
+    ${gs.length > 20 ? '<div class="hint">先列前 20 组，合掉一些再回来看就轮到后面的。</div>' : ''}` : ''}
+    ${ng.length ? `<div style="font-weight:700;font-size:13.5px;margin:${gs.length ? '14px' : '0'} 0 6px;color:#5e4f8a">另有 ${ng.length} 组名字一样、号码不一样</div>
+    <div style="font-size:12px;color:var(--muted);margin-bottom:8px;line-height:1.65">可能是换号重报，也可能是同名两个人。点开看各自学到哪、已收多少，是不是一个人你自己认，认准了再合。</div>
+    ${nrows}
+    ${ng.length > 20 ? '<div class="hint">先列前 20 组，合掉一些再回来看就轮到后面的。</div>' : ''}` : ''}
     ${bak ? `<div class="hint" style="margin-top:8px">上次合并：${custHistAgo(bak.at)}把 ${bak.drops.length} 份合进了「${esc(bak.keep.name || '')}」。<a style="color:#7a63c9;text-decoration:underline;cursor:pointer" onclick="undoStuMerge()">拆回去</a></div>` : ''}
   </div>`;
 }
 function openStuMerge(key){
-  const g = dupStuGroups().find(x => x.key === key);
+  const g = stuAllDupGroups().find(x => x.key === key);
   if (!g) { toast('这组已经处理过了'); render(); return; }
+  const isName = g.kind === 'name';
   const ls = g.list.map(s => Object.assign({}, s, { _s: stuStats(s) }));
   const diffCourse = ls.some(x => (x.course||'') !== (ls[0].course||''));
   $('#modal').innerHTML = `
   <div class="modal" onclick="if(event.target===this)closeModal()">
     <div class="sheet">
-      <div class="hd"><div style="font-size:17px;font-weight:600">同号 ${ls.length} 份学员档，留哪一份</div><div class="x" onclick="closeModal()">✕</div></div>
-      <div class="hint" style="margin:0 0 10px">选留下的一份，已收的钱、打卡的天数、定金都归到它名下；其余几份合完就不见了，合错了还能拆回去。</div>
+      <div class="hd"><div style="font-size:17px;font-weight:600">${isName ? '同名 ' + ls.length + ' 份学员档，先认人' : '同号 ' + ls.length + ' 份学员档，留哪一份'}</div><div class="x" onclick="closeModal()">✕</div></div>
+      <div class="hint" style="margin:0 0 10px">${isName ? '名字一样但号码不一样。<b>先看各自学到哪、已收多少，确认是同一个人再合</b>；要是两个人，点「先不合」。' : '选留下的一份，已收的钱、打卡的天数、定金都归到它名下；其余几份合完就不见了，合错了还能拆回去。'}</div>
       ${ls.map((s, i) => {
         const st = s._s;
         return `<label class="item" style="align-items:flex-start;cursor:pointer">
         <input type="radio" name="stuKeep" value="${s.id}" ${i === 0 ? 'checked' : ''} style="margin:9px 4px 0 0">
         <div class="mid">
-          <div class="n1">${esc(s.name || '未填名字')} <span style="font-size:11px;font-weight:400;color:var(--muted)">${esc(courseKey(s.course||''))} · ${esc(s.status||'')}</span></div>
+          <div class="n1">${esc(s.name || '未填名字')} <span style="font-size:11px;font-weight:400;color:var(--muted)">${isName ? esc(s.phone || '没留号') + ' · ' : ''}${esc(courseKey(s.course||''))} · ${esc(s.status||'')}</span></div>
           <div class="n2" style="line-height:1.7">已收 ¥${money(st.paid)} · 欠 ¥${money(st.owe)} · 打卡 ${st.att} 天<br>开课 ${esc(String(s.start||'未开课').slice(0,10))}${s.endDate ? ' · 结业 ' + esc(String(s.endDate).slice(0,10)) : ''}${st.refund > 0 ? ' · 已退 ¥' + money(st.refund) : ''}</div>
         </div>
       </label>`;
@@ -2084,8 +2120,9 @@ function openStuMerge(key){
   </div>`;
 }
 function doStuMerge(key){
-  const g = dupStuGroups().find(x => x.key === key);
+  const g = stuAllDupGroups().find(x => x.key === key);
   if (!g) { toast('这组已经处理过了'); return; }
+  const isName = g.kind === 'name';
   const keepId = (document.querySelector('input[name="stuKeep"]:checked') || {}).value;
   const keep = g.list.find(s => s.id === keepId);
   if (!keep) { toast('先选留哪一份'); return; }
@@ -2094,9 +2131,11 @@ function doStuMerge(key){
   const line = drops.map(d => '「' + (d.name||'') + '」（已收 ¥' + money(d.paid||0) + ' / 打卡 ' + (d.att||[]).length + ' 天）').join('、');
   const sum = Math.round((Number(keep.paid||0) + drops.reduce((a,d) => a + (Number(d.paid)||0), 0)) * 100) / 100;
   const attAll = new Set((keep.att||[]).concat(...drops.map(d => d.att||[]))).size;
-  if (!confirm('要把 ' + line + ' 合进「' + (keep.name||'') + '」吗？' + '\n\n'
+  if (!confirm((isName ? '先确认：这两份是同一个人吗？' + '\n\n' : '')
+      + '要把 ' + line + ' 合进「' + (keep.name||'') + '」吗？' + '\n\n'
       + '合完：已收 ¥' + money(sum) + ' · 打卡 ' + attAll + ' 天' + '\n'
       + '其余 ' + drops.length + ' 份档案会消失，钱一分不少都记在留下的这份上。' + '\n'
+      + (isName ? '号码留「' + (keep.phone || '没留号') + '」，另一个号会写进备注。' + '\n' : '')
       + '合错了，在卡上点「拆回去」就能还原。')) return;
   const r = mergeStu(keep, drops);
   closeModal(); saveDB(); render();
@@ -2115,8 +2154,10 @@ function mergeStu(keep, drops){
     keep.credit = Math.round((Number(keep.credit||0) + Number(d.credit||0)) * 100) / 100;
     if (Number(d.listFee||0) > Number(keep.listFee||0)) keep.listFee = d.listFee;
     if (d.holdDate && (!keep.holdDate || d.holdDate < keep.holdDate)) keep.holdDate = d.holdDate;
+    if (!keep.note && d.note) keep.note = d.note;      /* 先把她原来的备注接过来，再往后面加旧号，不然备注就被冲掉了 */
+    const oldPh = (d.phone && phoneKey(d.phone) !== phoneKey(keep.phone)) ? d.phone : '';
+    if (oldPh) keep.note = (keep.note ? keep.note + '；' : '') + '以前也留过 ' + oldPh + ' 这个号';
     if (!keep.phone && d.phone) keep.phone = d.phone;
-    if (!keep.note && d.note) keep.note = d.note;
     if (!keep.source && d.source) keep.source = d.source;
     /* 意向挂到保留下来的这份，成交数才不虚高 */
     (db.leads||[]).forEach(l => { if (l.studentId === d.id) l.studentId = keep.id; });
@@ -2133,6 +2174,8 @@ function mergeStu(keep, drops){
   keep.holdDate = anchor.holdDate || '';
   if (keep.status === '在读' && !keep.start) keep.start = TODAY();
   if (keep.status === '结业' && !keep.endDate) keep.endDate = TODAY();
+  const otherNames = drops.map(d => d.name).filter(n => n && nameKey(n) !== nameKey(keep.name));
+  if (otherNames.length) keep.note = (keep.note ? keep.note + '；' : '') + '原来是分开两份：' + otherNames.join('/');
   const ids = drops.map(d => d.id);
   db.students = (db.students||[]).filter(s => ids.indexOf(s.id) < 0);
   return { paid: keep.paid, status: keep.status, att: (keep.att||[]).length };
