@@ -2600,8 +2600,12 @@ function billItemsWord(b){ const it = (b && b.items) || [];
   const s = it.map(i => i && i.n).filter(Boolean).join('、');
   return s.length > 24 ? s.slice(0, 24) + '…' : (s || '还没选项目'); }
 function billMoneyNow(b){
-  const auto = ((b && b.items) || []).reduce((x, i) => x + Number((i && i.p) || 0), 0);
-  const v = (b && b.amount !== '' && b.amount !== undefined && b.amount !== null) ? Number(b.amount) : auto;
+  const items = (b && b.items) || [];
+  const auto = items.reduce((x, i) => x + Number((i && i.p) || 0), 0);
+  /* 用了次卡：卡顶掉的那一项不算钱，顶部横幅要和下面合计条说同一个数 */
+  const card = (b && b.useCard) ? (db.cards || []).filter(k => k && k.id === b.useCard)[0] : null;
+  const real = card ? cardOutSum(card, items) : auto;
+  const v = (b && b.amount !== '' && b.amount !== undefined && b.amount !== null) ? Number(b.amount) : real;
   return Math.max(0, Number(v) || 0); }
 function billHas(b){ if (!b) return false;
   return !!(b.cid || (b.items || []).length || (b.amount !== '' && b.amount !== undefined && b.amount !== null) || b.note); }
@@ -3036,6 +3040,7 @@ function submitBill(){
     id: oid, cid: c.id, name: c.name, phone: c.phone || '',
     date: t, items: itemsNow, amount, pay: useCard ? (amount > 0 ? (b.pay || '微信') : '次卡扣') : b.pay, note: b.note || '',
     cardUsed: useCard ? (useCard.name || '次卡') : '',
+    cardId: useCard ? useCard.id : '',
     staff: b.staff || staffList()[0] || '老板娘', card: b.card || '',
     at: Date.now()
   });
@@ -3188,6 +3193,7 @@ function delOrder(oid){
   const o = db.orders[idx];
   if (!confirm('删掉这一单？\n' + (o.date||'') + ' ' + (o.name||'') + ' ¥' + money(o.amount) + '\n删了报表跟着变。'
       + (o.pay === '储值扣款' ? '这单是从储值里扣的，删了 ¥' + money(o.amount) + ' 会退回她的余额。\n' : '')
+      + (o.cardUsed ? '这单用了「' + o.cardUsed + '」，删了会还她 1 次。\n' : '')
       + '删错了，7 天内在「报表 → 刚删掉的单」里点一下就能救回来。')) return;
   const c = db.customers.find(x => x.id === o.cid);
   if (c) {
@@ -3202,8 +3208,18 @@ function delOrder(oid){
     }
   }
   db.orders.splice(idx, 1);
-  /* 删掉的是「买三次卡」的那单：卡还没用过就一起撤掉，用过了就留着并标一句 */
   db.cards = Array.isArray(db.cards) ? db.cards : [];
+  /* 删掉的是「用次卡开的那单」：扣掉的那一次要还回卡里，不然客人白丢一次 */
+  let cardGive = '';
+  db.cards.forEach(k => {
+    if (!k || !Array.isArray(k.hist)) return;
+    const hi = k.hist.findIndex(e => e && e.oid === oid);
+    if (hi < 0) return;
+    k.hist.splice(hi, 1);
+    k.left = Math.min(Number(k.total) || 0, (Number(k.left) || 0) + 1);
+    cardGive = k.id;
+  });
+  /* 删掉的是「买三次卡」的那单：卡还没用过就一起撤掉，用过了就留着并标一句 */
   db.cards = db.cards.filter(k => {
     if (!k || k.orderId !== oid) return true;
     if ((k.hist || []).length) { k.note = '卖卡的那单已删'; return true; }
@@ -3211,10 +3227,11 @@ function delOrder(oid){
   });
   /* 不真丢：先扔进「刚删掉的单」，7 天内随时能救回来 */
   db.trash = trashLive();
-  db.trash.unshift({ o: JSON.parse(JSON.stringify(o)), at: Date.now(), who: (c && c.name) || o.name || '' });
+  db.trash.unshift({ o: JSON.parse(JSON.stringify(o)), at: Date.now(), who: (c && c.name) || o.name || '', cardId: cardGive });
   if (db.trash.length > TRASH_MAX) db.trash.length = TRASH_MAX;
   saveDB(); closeModal(); render();
-  toast('删了 ¥' + money(o.amount) + (o.pay === '储值扣款' ? ' · 已退回储值' : '') + ' · 7 天内能救回来');
+  toast('删了 ¥' + money(o.amount) + (o.pay === '储值扣款' ? ' · 已退回储值' : '')
+    + (cardGive ? ' · 这次用的卡已还 1 次' : '') + ' · 7 天内能救回来');
 }
 function undoDelOrder(at){
   db.trash = trashLive();
@@ -3233,6 +3250,12 @@ function undoDelOrder(at){
       db.cards.push({ id: uid(), cid: o.cid, name: r.name, total: r.total, left: r.total,
         price: Number(it.p) || 0, soldAt: o.date, orderId: o.id, hist: [] });
     });
+  }
+  /* 救回来的是「用次卡开的那单」：再扣回那一次；连点救回来不会多扣 */
+  const giveBack = (t.cardId && (db.cards || []).find(k => k && k.id === t.cardId)) || null;
+  if (giveBack && !(giveBack.hist || []).some(e => e && e.oid === o.id) && (Number(giveBack.left) || 0) > 0) {
+    giveBack.left = Math.max(0, (Number(giveBack.left) || 0) - 1);
+    giveBack.hist = (giveBack.hist || []).concat([{ d: o.date, oid: o.id }]);
   }
   const c = db.customers.find(x => x.id === o.cid);
   if (c && !dup) {
