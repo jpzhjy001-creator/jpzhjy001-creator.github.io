@@ -3053,7 +3053,7 @@ function submitBill(){
   if (b.refBonus && c.refBy && !c.refUsed) {
     c.refUsed = true;
     const who = refCreditAdd(c.refBy, amount);
-    if (who) refCredit = { cid: who.id, cname: who.name, amount: Number(amount) || 0 };
+    if (who) refCredit = { cid: who.id, cname: who.name, amount: Number(amount) || 0, date: t };
   }
   if (b.card) c.lastCard = b.card;
   const oid = uid();
@@ -3113,6 +3113,48 @@ function refCreditSub(cid, amount){
   if (!w) return;
   w.refDeals = Math.max(0, (Number(w.refDeals) || 0) - 1);
   w.refMoney = Math.max(0, Math.round(((Number(w.refMoney) || 0) - Number(amount || 0)) * 100) / 100);
+}
+/* 一功只有个数和金额、没记哪天，也没法跟单子对：改成从单子反推一遍，
+   谁的功是哪几单给的、哪天给的，全从单子上查得到出处。 */
+function refLedgerAll(){
+  const g = {};
+  (db.orders || []).forEach(o => {
+    const r = o && o.refCredit;
+    if (!r || !r.cid) return;
+    if (!g[r.cid]) g[r.cid] = { cid: r.cid, name: r.cname || '', n: 0, sum: 0, last: '', items: [] };
+    const x = g[r.cid];
+    const amt = Math.round(Number(r.amount || 0) * 100) / 100;
+    x.n++;
+    x.sum = Math.round((x.sum + amt) * 100) / 100;
+    const d = r.date || o.date || '';
+    if (d > x.last) x.last = d;
+    x.items.push({ d: d, who: o.name || '', amt: amt, oid: o.id });
+  });
+  return Object.keys(g).map(k => {
+    const x = g[k];
+    const c = db.customers.find(a => a.id === x.cid);
+    x.name = c ? c.name : (x.name || '（已删的客人）');
+    x.deals = c ? (Number(c.refDeals) || 0) : 0;
+    x.money = c ? (Number(c.refMoney) || 0) : 0;
+    x.ok = !!c && x.deals === x.n && Math.abs(x.money - x.sum) < 0.005;
+    x.items.sort((a, b) => (a.d < b.d ? 1 : (a.d > b.d ? -1 : 0)));
+    return x;
+  }).sort((a, b) => b.sum - a.sum);
+}
+function refLedgerFix(){
+  let n = 0;
+  refLedgerAll().forEach(x => {
+    const c = db.customers.find(a => a.id === x.cid);
+    if (!c) return;
+    if ((Number(c.refDeals) || 0) !== x.n || Math.abs((Number(c.refMoney) || 0) - x.sum) >= 0.005) {
+      c.refDeals = x.n;
+      c.refMoney = x.sum;
+      n++;
+    }
+  });
+  saveDB();
+  render();
+  toast(n ? ('按单子重算好了，' + n + ' 个人的功改回来了') : '档案和单子本来就一致，没动');
 }
 function orderLastDateOf(cid){
   let m = '';
@@ -3257,7 +3299,7 @@ function saveOrder(oid){
       const rw = refCreditAdd(nc.refBy, amt);
       if (rw) {
         nc.refUsed = true;
-        o.refCredit = { cid: rw.id, cname: rw.name, amount: amt };
+        o.refCredit = { cid: rw.id, cname: rw.name, amount: amt, date: o.date || TODAY() };
         refNew = '；' + rw.name + ' 名下也记上一功';
       }
     }
@@ -3290,6 +3332,7 @@ function saveOrder(oid){
       if (delta) w.refMoney = Math.max(0, Math.round(((Number(w.refMoney) || 0) + delta) * 100) / 100);
     }
     o.refCredit.amount = amt;
+    if (!o.refCredit.date) o.refCredit.date = o.date || TODAY();
   }
   o.note = ($('#o_note')||{}).value || '';
   if (c) {
@@ -5642,6 +5685,21 @@ function viewReport(){
   const rcSpent = refCL.reduce((n,x) => n + x.spent, 0);
   const rcDeals = refCL.reduce((n,x) => n + x.deals, 0);
 
+  /* 介绍人对账：每个人名下的功，逐笔对应到单子上 */
+  const refLedG = refLedgerAll();
+  const refLedBad = refLedG.filter(x => !x.ok);
+  const refLedHTML = refLedG.length
+    ? refLedG.map(x => {
+        const items = x.items.slice(0, 4).map(i => (i.d ? i.d.slice(5) + ' ' : '') + (i.who || '（无名字）') + ' ¥' + money(i.amt)).join(' · ');
+        return `<div class="kv"><span class="k">${esc(x.name)} <span style="color:var(--muted);font-weight:400">· ${x.n} 功${x.last ? ' · 最近 ' + esc(x.last.slice(5)) : ''}</span></span><b>¥${money(x.sum)}</b></div>`
+          + `<div class="hint" style="margin:-6px 0 10px">${esc(items)}${x.items.length > 4 ? ' 等 ' + x.items.length + ' 笔' : ''}</div>`
+          + (x.ok ? '' : `<div class="hint" style="color:var(--amber);margin:-4px 0 10px">档案上写着 ${x.deals} 功、¥${money(x.money)}，跟单子对不上</div>`);
+      }).join('')
+      + (refLedBad.length
+        ? `<div class="hint" style="color:var(--amber)">有 ${refLedBad.length} 个人的档案跟单子对不上 —— 单子才是账，按单子改回来最稳。<button class="btn mini" style="margin:8px 0 0" onclick="refLedgerFix()">按单子重算</button></div>`
+        : '<div class="hint">每个人都有出处，档案和单子一致。改单换人、删单、救回来都会自动跟着走，不用手记。</div>')
+    : '<div class="empty">还没有人拿过「记一功」</div><div class="hint">老客带来的人第一次来、走了首单减20，那一下就给她记一功，这里会写出是哪一单、哪天、多少钱。</div>';
+
   const srcLRows = Object.keys(srcL).length
     ? Object.entries(srcL).sort((a,b) => (b[1].ok - a[1].ok) || (b[1].n - a[1].n))
         .map(([k,v]) => `<div class="kv"><span class="k">${esc(k)} · ${v.n} 条</span><b>成交 ${v.ok} <span style="color:var(--muted);font-weight:400">${v.n ? Math.round(v.ok/v.n*100) : 0}%</span></b></div>`).join('')
@@ -5799,6 +5857,11 @@ function viewReport(){
       ? refCL.map(x => `<div class="kv"><span class="k">${esc(x.name)} <span style="color:var(--muted);font-weight:400">· 带来 ${x.n} 人${x.mNew ? '（本月 ' + x.mNew + '）' : ''}</span></span><b>到店 ${x.came}${x.deals ? ' · 减20成交 ' + x.deals : ''}${x.spent ? ' <span style="color:var(--green);font-weight:400">¥' + money(x.spent) + '</span>' : ''}</b></div>`).join('')
         + '<div class="hint">累计带来 ' + rcN + ' 人、到店 ' + rcCame + ' 人' + (rcDeals ? '（其中 ' + rcDeals + ' 人走了首单减20）' : '') + '、消费 ¥' + money(rcSpent) + '。老客带来的人，价目不用从头解释一遍就成交 —— 做完一双手顺口说一句带朋友来，比投广告便宜得多。</div>'
       : '<div class="empty">还没有老客带人来过</div><div class="hint">客人档案里点「记一个」，填个名字（手机可空）。她真到店开过单，这里就把谁带来的、花了多少算给你。</div>'}
+  </div>
+
+  <div class="h2">介绍人对账 <span class="more">一功跟着单子走，单子说了算</span></div>
+  <div class="card">
+    ${refLedHTML}
   </div>
 
   <div class="h2">谁做的单 · 提成明细</div>
