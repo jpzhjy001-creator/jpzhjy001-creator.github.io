@@ -2486,6 +2486,7 @@ function useCardNow(id){
   ui.bill.useCard = (ui.bill.useCard === id) ? '' : id;
   /* 卡管得着的部分不收钱；这单要是还加了钻饰、加固、延长，那部分照样得收（金额栏自动跟项目算） */
   ui.bill.amount = '';
+  ui.bill.disc = null;                     /* 次卡和会员折扣不叠着算，二选一，省得算重复 */
   const out = ui.bill.useCard ? cardOutSum(x, ui.bill.items) : 0;
   render();
   if (!ui.bill.useCard) { toast('不用卡了'); return; }
@@ -2569,10 +2570,16 @@ function billTopBar(){
   return '<div style="margin-bottom:12px;padding:11px 13px;background:#fdf3f6;border:1px solid #f2dae2;border-radius:12px">'
     + '<div style="font-size:13px;color:#8a6f7a">这一单记给</div>'
     + '<div style="font-size:17px;font-weight:700;color:#b5566f;margin-top:2px">' + esc(billWho(b)) + '</div>'
-    + '<div style="font-size:11.5px;color:#8a6f7a;margin-top:4px">' + (n ? n + ' 项 · ' : '') + '¥' + money(billMoneyNow(b))
-    + ' · ' + esc(b.staff || staffList()[0] || '') + ' 做的</div>'
+    + billTopLineHTML()
     + '<div style="font-size:11px;color:#a08d95;margin-top:3px">给谁收钱、谁做的，先看一眼这里对不对。</div>'
     + '</div>';
+}
+/* 顶部横幅上的「N 项 · ¥多少」：加项目、改折扣之后要跟着变，不然嘴上说 612、横幅还挂着 112 */
+function billTopLineHTML(){
+  const b = ui.bill || {};
+  const n = (b.items || []).length;
+  return '<div id="billTopLine" style="font-size:11.5px;color:#8a6f7a;margin-top:4px">' + (n ? n + ' 项 · ' : '') + '¥' + money(billMoneyNow(b))
+    + ' · ' + esc(b.staff || staffList()[0] || '') + ' 做的</div>';
 }
 function billStaleBar(){
   const b = ui.bill;
@@ -2596,7 +2603,10 @@ function setBillCust(v){
   applyBillCust(v);
 }
 function applyBillCust(v){
+  const had = !!ui.bill.disc;
   ui.bill.cid = v;
+  ui.bill.disc = null;                     /* 换人了，上一位的会员价不能留在这单上 */
+  if (had) ui.bill.amount = '';
   if (v !== 'new') delete ui.bill._nm;
   if (billHas(ui.bill) && !ui.bill._at) ui.bill._at = Date.now();
   const box = $('#billNew');
@@ -2637,6 +2647,7 @@ function toggleItem(i){
   const idx = ui.bill.items.findIndex(x => x.n === SERVICES[i].n);
   if (idx >= 0) ui.bill.items.splice(idx,1);
   else ui.bill.items.push({ n: SERVICES[i].n, p: SERVICES[i].p });
+  billKeepDisc();
   $('#billItems').innerHTML = chipsHTML();
   updateBillSum();
 }
@@ -2655,11 +2666,13 @@ function addCustomItem(){
   if (!n) return;
   const p = prompt('价格（元）', '0');
   ui.bill.items.push({ n: n.trim(), p: Number(p) || 0 });
+  billKeepDisc();
   $('#billItems').innerHTML = chipsHTML();
   updateBillSum();
 }
 function removeCustom(n){
   ui.bill.items = ui.bill.items.filter(x => x.n !== n);
+  billKeepDisc();
   $('#billItems').innerHTML = chipsHTML();
   updateBillSum();
 }
@@ -2668,9 +2681,12 @@ function updateBillSum(){
   const auto = cc ? cardOutSum(cc, ui.bill.items) : ui.bill.items.reduce((s,i) => s + Number(i.p||0), 0);
   const val = ui.bill.amount === '' ? auto : Number(ui.bill.amount)||0;
   const box = $('#billSum');
-  if (box) box.innerHTML = `<span class="s1">合计应收</span><span class="s2">¥${money(val)}</span>`;
+  const dw = billDiscWord();
+  if (box) box.innerHTML = `<span class="s1">合计应收${dw ? '<br><span style="font-size:11px;color:#8a6118;font-weight:400">' + dw + (auto !== val ? '，按价目是 ¥' + money(auto) : '') + '</span>' : ''}</span><span class="s2">¥${money(val)}</span>`;
   const amt = $('#billAmount');
   if (amt && ui.bill.amount === '' && document.activeElement !== amt) amt.value = auto || '';
+  const top = $('#billTopLine');
+  if (top) top.outerHTML = billTopLineHTML();
   const tip = $('#billTip');
   if (tip) tip.innerHTML = upsellTip();
 }
@@ -2755,7 +2771,7 @@ function viewBill(){
     <label class="lb">实收金额</label>
     <input class="inp" id="billAmount" type="number" inputmode="decimal"
       placeholder="不填则按项目自动合计" value="${ui.bill.amount}"
-      oninput="ui.bill.amount=this.value;updateBillSum()">
+      oninput="ui.bill.amount=this.value;ui.bill.disc=null;updateBillSum()">
     <div class="sum" id="billSum"></div>
     ${firstCouponBox}${memberBox}${cardBox}${cardUpBox}
     <div id="billTip"></div>
@@ -2782,7 +2798,8 @@ function viewBill(){
 function applyFirstCoupon(){
   const auto = (ui.bill.items || []).reduce((s,i) => s + Number(i.p||0), 0);
   if (!auto) { toast('先选个服务项目'); return; }
-  ui.bill.amount = Math.max(0, auto - 20);
+  ui.bill.disc = { k:'first' };
+  ui.bill.amount = billDiscCalc();
   ui.bill.coupon = true;
   render();
   toast('已按新客首单减 20，实收 ' + money(ui.bill.amount));
@@ -2792,13 +2809,43 @@ function applyRefBonus(){
   if (!auto) { toast('先选个服务项目'); return; }
   const c = db.customers.find(x => x.id === ui.bill.cid);
   const who = c && c.refBy ? db.customers.find(x => x.id === c.refBy) : null;
-  ui.bill.amount = Math.max(0, auto - 20);
+  ui.bill.disc = { k:'ref' };
+  ui.bill.amount = billDiscCalc();
   ui.bill.coupon = true;
   ui.bill.refBonus = true;
   render();
   toast('已减 20，收款后给 ' + ((who && who.name) || '介绍人') + ' 记一功');
 }
 function isPkg(n){ return /套餐/.test(String(n || '')); }
+/* 折扣记在单子上：会员价/首单减20/介绍人减20 点过之后，加减项目金额要跟着重算，
+   不然改完项目还挂着刚才那个数，就多收或少收了 */
+function billAutoSum(){
+  const cc = ui.bill.useCard ? (db.cards||[]).filter(k => k.id === ui.bill.useCard)[0] : null;
+  const items = ui.bill.items || [];
+  const auto = cc ? cardOutSum(cc, items) : items.reduce((s,i) => s + Number(i.p||0), 0);
+  return { auto: Math.round(auto*100)/100, cc, items };
+}
+function billDiscCalc(){
+  const { auto, cc, items } = billAutoSum();
+  const d = ui.bill.disc;
+  if (!d || cc) return auto;                       /* 用次卡的这单不叠折扣 */
+  if (d.k === 'member'){
+    const pkgSum = items.filter(i => isPkg(i.n)).reduce((s,i) => s + Number(i.p||0), 0);
+    return Math.round((auto - pkgSum) * Number(d.rate||1)) + pkgSum;
+  }
+  return Math.max(0, auto - 20);
+}
+function billKeepDisc(){                            /* 项目一变，把折扣按新项目重算一遍 */
+  if (!ui.bill.disc) return;
+  ui.bill.amount = billDiscCalc();
+}
+function billDiscWord(){
+  const d = ui.bill.disc;
+  if (!d) return '';
+  if (d.k === 'member') return (d.n || '会员') + ' ' + (Number(d.rate) === 0.9 ? '9' : '9.5') + ' 折已算进去';
+  if (d.k === 'ref') return '首单减 20 + 介绍人记一功';
+  return '新客首单减 20 已算进去';
+}
 function applyMemberPrice(){
   const items = ui.bill.items || [];
   const auto = items.reduce((s,i) => s + Number(i.p||0), 0);
@@ -2807,8 +2854,8 @@ function applyMemberPrice(){
   const lv = cardLevel(c);
   if (!lv.n) { toast('她还不是会员'); return; }
   const pkgSum = items.filter(i => isPkg(i.n)).reduce((s,i) => s + Number(i.p||0), 0);
-  const single = auto - pkgSum;
-  ui.bill.amount = Math.round(single * lv.rate) + pkgSum;
+  ui.bill.disc = { k:'member', rate: lv.rate, n: lv.n };
+  ui.bill.amount = billDiscCalc();
   ui.bill.card = lv.n;
   render();
   toast(lv.n + '价，实收 ' + money(ui.bill.amount) + (pkgSum ? '（套餐部分不打折）' : ''));
