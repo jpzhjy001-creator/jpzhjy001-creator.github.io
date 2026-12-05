@@ -2682,7 +2682,7 @@ function dvShare(){
   var c = DVRES.card;
   var txt = '老板娘，我在你们预约页上抽了张色牌，抽到【'+c.name+'】，店里色号 '+c.code+'（'+c.c1.toUpperCase()+'，配'+c.c2n+'跳色）。'
     + '我想约个时间去做，这个色店里现在有吗？';
-  if (picked.date) txt = txt.replace('想约个时间', '想约 ' + picked.date);
+  if (picked.date) txt = txt.replace('想约个时间', '想约 ' + picked.date + ' ');
   copyTxt(txt);
 }
 
