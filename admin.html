@@ -6,10 +6,10 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="theme-color" content="#e89bb4">
-<title>野田美甲 · 门店管理</title>
-<link rel="manifest" href="manifest.webmanifest">
-<link rel="apple-touch-icon" href="icon-180.png">
-<meta name="apple-mobile-web-app-title" content="野田美甲">
+<title>野田美甲 · 门店管理</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-title" content="野田美甲">
 <meta name="mobile-web-app-capable" content="yes">
 <style>
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -895,7 +895,7 @@ function render(){
   $('#topdate').textContent = (() => { const d = new Date(); return (d.getMonth()+1)+'月'+d.getDate()+'日 周'+WK[d.getDay()]; })();
   const view = { today:viewToday, customers:viewCustomers, bill:viewBill, appts:viewAppts, train:viewTrain, report:viewReport }[ui.tab];
   IN_RENDER = true;
-  $('#app').innerHTML = (ui.tab === 'today' ? (corruptBar() + lostBar() + awayBar() + preRestoreHTML() + bakNudgeBar() + inboxErrBar() + relayBar() + inboxBar() + notiBar() + pwaHint() + wxBar() + remindBar()) : '') + saveFailBar() + cloudWarnBar() + view();
+  $('#app').innerHTML = (ui.tab === 'today' ? (corruptBar() + lostBar() + awayBar() + bakNudgeBar() + inboxErrBar() + relayBar() + inboxBar() + notiBar() + pwaHint() + wxBar() + remindBar()) : '') + saveFailBar() + cloudWarnBar() + view();
   IN_RENDER = false;
   $$('.nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === ui.tab));
   if (ui.tab === 'bill') updateBillSum();
@@ -989,13 +989,6 @@ function viewToday(){
   const trainGap = Math.max(0, totalGap - nailRoom);
   const needStu = Math.ceil(trainGap / 3980);
   const stuPace = needStu ? Math.max(1, Math.floor(daysLeft / needStu)) : 0;
-  /* 月底最后两天还差好几个人：写「每 1 天得进一个」是废话，改成下个月从头算 */
-  const stuLate = needStu > 0 && daysLeft <= 2 && needStu > daysLeft;
-  const nmDays = new Date(nowD.getFullYear(), nowD.getMonth() + 2, 0).getDate();
-  const stuPaceNext = needStu ? Math.max(1, Math.floor(nmDays / needStu)) : 0;
-  const stuPaceTxt = stuLate
-    ? `（本月只剩 <b>${daysLeft}</b> 天，招不满；下月按 <b>${nmDays}</b> 天算，每 <b>${stuPaceNext}</b> 天得进一个）`
-    : `（剩 ${daysLeft} 天，每 <b>${stuPace}</b> 天得进一个）`;
   const pctNail = Math.max(0, Math.min(100, mRev / 50000 * 100));
   const pctTrain = Math.max(0, Math.min(100 - pctNail, mFee2 / 50000 * 100));
   const followLeads = (db.leads || []).filter(l => l.stage !== '成交' && l.stage !== '搁置' && (!l.followDate || l.followDate <= t))
@@ -1051,7 +1044,7 @@ function viewToday(){
       ${totalGap <= 0
         ? `这个月的 5 万已经做到了，接下来每一单都是净赚。<br>楼下 <b>¥${money(mRev)}</b> · 楼上 <b style="color:#5e4f8a">¥${money(mFee2)}</b>，剩下的日子只要别把客人做累、别把价做乱。`
         : `楼下最多还能挤出 <b>¥${money(nailRoom)}</b>（两工位封顶 2.5 万）<br>
-      剩下 <b style="color:#5e4f8a">¥${money(trainGap)}</b> 只能靠楼上 → 还要招 <b style="color:#5e4f8a;font-size:15px">${needStu}</b> 个学员${needStu ? stuPaceTxt : ''}`}
+      剩下 <b style="color:#5e4f8a">¥${money(trainGap)}</b> 只能靠楼上 → 还要招 <b style="color:#5e4f8a;font-size:15px">${needStu}</b> 个学员${needStu ? `（剩 ${daysLeft} 天，每 <b>${stuPace}</b> 天得进一个）` : ''}`}
     </div>
     ${needStu ? `<div style="margin-top:11px;padding:10px 12px;background:#faf7ff;border-radius:11px;font-size:11.5px;line-height:1.8;color:#6a5a86">
       <b>换成每天的动作：</b>${needStu} 个学员 ≈ 要攒 ${needStu * 20} 条私信 ≈ ${daysLeft <= 3 ? '下月起按 30 天算，' : ''}每天 <b>${Math.max(1, Math.ceil(needStu * 20 / (daysLeft <= 3 ? 30 : daysLeft)))}</b> 条私信。<br>
@@ -1688,7 +1681,6 @@ function viewCustomers(){
 
   return `
   <div class="h2">客户档案 <span class="more">共 ${all} 人</span></div>
-  ${dupCustHTML()}
   <div class="card">
     <input class="inp" placeholder="搜索姓名或手机号" value="${esc(ui.q)}"
       oninput="ui.q=this.value;refreshCustList()">
@@ -1722,10 +1714,14 @@ function openCustomer(id, draft){
   ui.detail = c.id;
   const orders = db.orders.filter(o => o.cid === id).sort((a,b) => b.date.localeCompare(a.date));
   const rechis = (db.recharges || []).filter(r => r.cid === id)
-    .sort((a,b) => b.date.localeCompare(a.date))
-    .map(r => (Number(r.amount) < 0 || r.kind === 'refund')
-      ? `<div class="kv"><span class="k">${esc(r.date)} 退回 ${money(Math.abs(Number(r.amount)||0))}${r.note ? ' · ' + esc(r.note) : ''}</span><b style="color:#c4707f">-¥${money(Math.abs(Number(r.amount)||0))}</b></div>`
-      : `<div class="kv"><span class="k">${esc(r.date)} 充 ${money(r.amount)}${r.bonus ? ' 送 ' + money(r.bonus) : ''}</span><b>+¥${money(Number(r.amount)+Number(r.bonus||0))}</b></div>`)
+    .sort((a,b) => String(b.date||'').localeCompare(String(a.date||'')))
+    .map(r => {
+      if (r.type === '退卡' || Number(r.amount||0) < 0) {
+        const a = Math.abs(Number(r.amount)||0);
+        return `<div class="kv"><span class="k">${esc(r.date)} 退卡${r.note ? ' · ' + esc(r.note) : ''}</span><b style="color:#c4707f">−¥${money(a)}</b></div>`;
+      }
+      return `<div class="kv"><span class="k">${esc(r.date)} 充 ${money(r.amount)}${r.bonus ? ' 送 ' + money(r.bonus) : ''}</span><b>+¥${money(Number(r.amount)+Number(r.bonus||0))}</b></div>`;
+    })
     .join('') || '<div class="empty">还没充过卡</div>';
   const isNew = !draft && !db.customers.some(x => x.id === id);
   const refMine = (db.customers || []).filter(x => x.refBy === id)
@@ -1773,6 +1769,7 @@ function openCustomer(id, draft){
 
       <div class="hr"></div>
       <button class="btn" onclick="openRecharge('${c.id}')">充值 / 续卡（先收钱，后消费）</button>
+      ${Number(c.balance) > 0 ? `<button class="btn ghost" style="margin-top:8px;color:#b5566f;border-color:#f0d3da" onclick="openRefundCard('${c.id}')">客人要退卡 →</button>` : ''}
       <div class="kv"><span class="k">消费层级</span><b style="color:${custLevel(c).c}">${custLevel(c).n} · ${custLevel(c).d}</b></div>
       <div class="kv"><span class="k">会员卡</span><b style="color:${cardLevel(c).c}">${cardLevel(c).n || "普通客人"}</b></div>
       <div style="font-size:11px;color:var(--muted);line-height:1.7;margin:2px 0 8px">${cardProgress(c)}</div>
@@ -1822,379 +1819,6 @@ function openCustomer(id, draft){
   </div>`;
 }
 
-/* 手机号比对：空格、横杠、+86 都不算差别；少于 7 位不认（怕拿空号互撞） */
-function phoneKey(ph){ let k = String(ph==null?'':ph).replace(/[^0-9]/g, '');
-  if (k.length === 13 && k.slice(0,2) === '86') k = k.slice(2);   /* 存成 +86 或 86 开头的也算同一个号 */
-  return k; }
-/* 两个手机号是不是同一个人：空格、横杠、+86 都不算差别；太短的（少于 7 位）只认完全一样，免得空号互撞 */
-function samePhone(a, b){
-  const ka = phoneKey(a), kb = phoneKey(b);
-  if (!ka || !kb) return false;
-  if (ka.length < 7 || kb.length < 7) return String(a).trim() === String(b).trim();
-  return ka === kb;
-}
-function phoneMatches(ph){
-  const k = phoneKey(ph);
-  if (k.length < 7) return [];
-  return (db.customers || []).filter(x => phoneKey(x.phone) === k);
-}
-/* ===== 老账本找重号：同一个手机号挂了多份档案。只报告，合不合、合到哪份都由老板娘自己点 ===== */
-const MERGE_BAK_KEY = 'yeda_merge_bak_v1';
-function custStats(c){
-  let n = 0, spent = 0, first = '', last = '';
-  (db.orders||[]).forEach(o => {
-    if (o.cid !== c.id) return;
-    n++; spent += Number(o.amount) || 0;
-    if (o.date) { if (!first || o.date < first) first = o.date; if (!last || o.date > last) last = o.date; }
-  });
-  return { n, spent: Math.round(spent*100)/100, first: first || c.firstVisit || '', last: last || c.lastVisit || '' };
-}
-/* 同名不同号：名字一样、手机号完全不同（都不是空号）。多半是换号没改档，也可能只是同名。
-   只报告，且合并弹窗里会再问一次「确认真是同一个人」。 */
-function nameKey(n){ return String(n==null?'':n).replace(/\s+/g,'').trim(); }
-function dupNameGroups(){
-  const g = {};
-  (db.customers||[]).forEach(c => {
-    const n = nameKey(c.name);
-    if (n.length < 2) return;                        /* 「小林」「未填名字」这种不参与 */
-    if (n === '未填名字' || n === '客人') return;
-    const k = phoneKey(c.phone);
-    if (k.length < 7) return;                        /* 没留号码的不参与，免得一堆空号同名混进来 */
-    (g[n] = g[n] || []).push(c);
-  });
-  return Object.keys(g).filter(n => {
-    const l = g[n];
-    if (l.length < 2) return false;
-    const ks = l.map(c => phoneKey(c.phone));
-    return new Set(ks).size === ks.length;           /* 号码全不一样才算这一组（同号的已经被上面那组管了） */
-  }).map(n => ({ key: 'n:' + n, kind: 'name', name: n, list: g[n] }));
-}
-/* 两种重号合成一张表给弹窗用：p: 开头是同号，n: 开头是同名不同号 */
-function custAllDupGroups(){
-  return dupCustGroups().map(g => ({ key: 'p:' + g.key, kind: 'phone', list: g.list }))
-    .concat(dupNameGroups());
-}
-function dupCustGroups(){
-  const g = {};
-  (db.customers||[]).forEach(c => {
-    const k = phoneKey(c.phone);
-    if (k.length < 7) return;                 /* 空号、座机后四位这种不参与比对，免得误认 */
-    (g[k] = g[k] || []).push(c);
-  });
-  return Object.keys(g).filter(k => g[k].length > 1).map(k => ({ key: k, list: g[k] }));
-}
-function mergeBakList(){
-  try { const s = localStorage.getItem(MERGE_BAK_KEY); if (!s) return []; const a = JSON.parse(s);
-    return Array.isArray(a) ? a.filter(x => x && x.at && x.keep) : []; } catch(e) { return []; }
-}
-function mergeBakGet(){ const a = mergeBakList(); return a.length ? a[a.length-1] : null; }
-function mergeBakPush(bak){
-  const a = mergeBakList(); a.push(bak);
-  while (a.length > 5) a.shift();            /* 只留最近 5 次，旧的不占手机空间 */
-  try { localStorage.setItem(MERGE_BAK_KEY, JSON.stringify(a)); } catch(e) {}
-}
-function dupCustHTML(){
-  const gs = dupCustGroups();
-  const ng = dupNameGroups();
-  if (!gs.length && !ng.length) return '';
-  const bak = mergeBakGet();
-  const extra = gs.reduce((n,g) => n + g.list.length - 1, 0);
-  const rows = gs.slice(0, 20).map(g => {
-    const seg = g.list.map(c => { const st = custStats(c); return esc(c.name || '未填名字') + ' 来过 ' + st.n + ' 次 ¥' + money(st.spent); }).join('　|　');
-    return `<div class="kv"><span class="k">${esc(g.list[0].phone || g.key)}<br><span style="font-size:11px;color:var(--muted);line-height:1.7">${seg}</span></span><button class="btn ghost mini" style="flex:none;margin:0;font-size:12px;padding:7px 12px" onclick="openDupMerge('p:${g.key}')">看怎么合</button></div>`;
-  }).join('');
-  const nrows = ng.slice(0, 20).map(g => {
-    const seg = g.list.map(c => { const st = custStats(c); return esc(c.phone || '没留号') + ' 来过 ' + st.n + ' 次 ¥' + money(st.spent); }).join('　|　');
-    return `<div class="kv"><span class="k">${esc(g.name)}<br><span style="font-size:11px;color:var(--muted);line-height:1.7">${seg}</span></span><button class="btn ghost mini" style="flex:none;margin:0;font-size:12px;padding:7px 12px" onclick="openDupMerge('${g.key}')">看看是不是一个人</button></div>`;
-  }).join('');
-  return `<div class="card" style="background:#fff8fb;border:1px solid #f3dbe6">
-    ${gs.length ? `<div style="font-weight:700;font-size:13.5px;margin-bottom:6px;color:#b5566f">有 ${extra} 份档案是重号</div>
-    <div style="font-size:12px;color:var(--muted);margin-bottom:8px;line-height:1.65">同一个手机号建过两次的，多半是同一个人被拆成了两份。这里只把情况列出来，合不合、留哪份都由你自己点，系统不会自己合，也不会动行情。</div>
-    ${rows}
-    ${gs.length > 20 ? '<div class="hint">先列前 20 组，合掉一些再回来看就轮到后面的。</div>' : ''}` : ''}
-    ${ng.length ? `<div style="font-weight:700;font-size:13.5px;margin:${gs.length ? '14px' : '0'} 0 6px;color:#b5566f">另有 ${ng.length} 组名字一样、号码不一样</div>
-    <div style="font-size:12px;color:var(--muted);margin-bottom:8px;line-height:1.65">可能是换号没改档，也可能只是同名两个人。点开看两头各来过几次、花了多少，是不是一个人你自己认，认准了再合。</div>
-    ${nrows}
-    ${ng.length > 20 ? '<div class="hint">先列前 20 组，合掉一些再回来看就轮到后面的。</div>' : ''}` : ''}
-    ${bak ? `<div class="hint" style="margin-top:8px">上次合并：${custHistAgo(bak.at)}把 ${bak.drops.length} 份合进了「${esc(bak.keep.name || '')}」。<a style="color:#c98a9e;text-decoration:underline;cursor:pointer" onclick="undoMerge()">撤回去</a></div>` : ''}
-  </div>`;
-}
-function openDupMerge(key){
-  const g = custAllDupGroups().find(x => x.key === key);
-  if (!g) { toast('这组已经处理过了'); render(); return; }
-  const ls = g.list.map(c => Object.assign({}, c, { _s: custStats(c) }));
-  const isName = g.kind === 'name';
-  $('#modal').innerHTML = `
-  <div class="modal" onclick="if(event.target===this)closeModal()">
-    <div class="sheet">
-      <div class="hd"><div style="font-size:17px;font-weight:600">${isName ? '同名 ' + ls.length + ' 份，先认人' : '同号 ' + ls.length + ' 份，留哪一份'}</div><div class="x" onclick="closeModal()">✕</div></div>
-      <div class="hint" style="margin:0 0 10px">${isName ? '名字一样但号码不一样。<b>先看两头来过的次数和日子，确认是同一个人再合</b>；要是两个人，点「先不动」。' : '选中留下的一份，单子、充值、余额都归到它名下；其余几份合完就不见了，合错了还能撤。'}</div>
-      ${ls.map((c, i) => `<label class="item" style="align-items:flex-start;cursor:pointer">
-        <input type="radio" name="dupKeep" value="${c.id}" ${i === 0 ? 'checked' : ''} style="margin:9px 4px 0 0">
-        <div class="mid">
-          <div class="n1">${esc(c.name || '未填名字')}${isName ? ` <span style="font-size:12px;color:var(--muted);font-weight:400">${esc(c.phone || '没留号')}</span>` : ''}</div>
-          <div class="n2" style="line-height:1.7">来过 ${c._s.n} 次 · 合计 ¥${money(c._s.spent)} · 余额 ¥${money(c.balance)}<br>第一次 ${esc(c._s.first || '—')} · 最近 ${esc(c._s.last || '—')}</div>
-        </div>
-      </label>`).join('')}
-      <button class="btn" style="margin-top:12px" onclick="doDupMerge('${key}')">按选中的那份合起来</button>
-      <button class="btn ghost" onclick="closeModal()">先不动</button>
-    </div>
-  </div>`;
-}
-function doDupMerge(key){
-  const g = custAllDupGroups().find(x => x.key === key);
-  if (!g) { closeModal(); return; }
-  const isName = g.kind === 'name';
-  const r = document.querySelector('input[name="dupKeep"]:checked');
-  const keep = g.list.find(c => c.id === (r ? r.value : '')) || g.list[0];
-  const drops = g.list.filter(c => c.id !== keep.id);
-  let totN = 0, totS = 0;
-  const parts = g.list.map(c => { const st = custStats(c); totN += st.n; totS += st.spent; return String(c.name || '未填名字').trim() + ' ' + st.n + ' 次'; });
-  if (!confirm((isName ? '先确认：这两份是同一个人吗？\n\n' : '')
-    + '把「' + parts.join('、') + '」合成一份，留「' + (keep.name || '未填名字') + '」名下？\n\n'
-    + '合完：来过 ' + totN + ' 次、合计 ¥' + money(totS) + '，余额两份相加。\n'
-    + '其余 ' + drops.length + ' 份档案会消失，单子都挪到留下的这份上。\n'
-    + (isName ? '号码留「' + (keep.phone || '没留号') + '」，另一个号会写进备注。\n' : '')
-    + '合错了，客户页上点「撤回去」就能还原。')) return;
-  mergeCust(keep, drops, totN, Math.round(totS*100)/100);
-}
-function mergeCust(keep, drops, totN, totS){
-  const dropIds = drops.map(c => c.id);
-  const bak = { at: Date.now(), keep: JSON.parse(JSON.stringify(keep)),
-    drops: drops.map(c => JSON.parse(JSON.stringify(c))),
-    orders: (db.orders||[]).filter(o => dropIds.indexOf(o.cid) >= 0).map(o => ({ id:o.id, cid:o.cid })),
-    recharges: (db.recharges||[]).filter(r => dropIds.indexOf(r.cid) >= 0).map(r => ({ id:r.id, cid:r.cid })),
-    appts: (db.appointments||[]).filter(a => dropIds.indexOf(a.cid) >= 0).map(a => ({ id:a.id, cid:a.cid })) };
-  (db.orders||[]).forEach(o => { if (dropIds.indexOf(o.cid) >= 0) o.cid = keep.id; });
-  (db.recharges||[]).forEach(r => { if (dropIds.indexOf(r.cid) >= 0) r.cid = keep.id; });
-  (db.appointments||[]).forEach(a => { if (dropIds.indexOf(a.cid) >= 0) a.cid = keep.id; });
-  const fill = ['shape','color','pref','note','birthday','source','refBy'];
-  drops.forEach(c => fill.forEach(k => { if (!keep[k] && c[k]) keep[k] = c[k]; }));
-  const names = drops.map(c => c.name).filter(n => n && nameKey(n) !== nameKey(keep.name));   /* 名字前后带空格的也算同一个名字 */
-  if (names.length) keep.note = (keep.note ? keep.note + '；' : '') + '原来是分开两份：' + names.join('/');
-  const oldPh = drops.map(c => c.phone).filter(p => p && phoneKey(p) !== phoneKey(keep.phone));
-  if (oldPh.length) keep.note = (keep.note ? keep.note + '；' : '') + '以前也留过 ' + oldPh.join('/') + ' 这个号';
-  let bal = Number(keep.balance) || 0, no = Number(keep.noshow) || 0;
-  const firsts = [keep.firstVisit].filter(Boolean);
-  drops.forEach(c => { bal += Number(c.balance) || 0; no += Number(c.noshow) || 0; if (c.firstVisit) firsts.push(c.firstVisit); });
-  keep.balance = Math.round(bal*100)/100;
-  keep.noshow = no;
-  if (firsts.length) keep.firstVisit = firsts.sort()[0];
-  keep.visits = totN;
-  keep.totalSpent = totS;
-  db.customers = db.customers.filter(c => dropIds.indexOf(c.id) < 0);
-  mergeBakPush(bak);
-  recomputeCust();
-  saveDB(); closeModal(); render();
-  toast('合并好了：' + (keep.name || '') + ' 一共来过 ' + (Number(keep.visits) || 0) + ' 次');
-}
-function undoMerge(){
-  const b = mergeBakGet();
-  if (!b) { toast('没有可撤的合并'); return; }
-  if (!confirm('把「' + (b.keep.name || '') + '」这次合并撤回去？\n\n几份档案会重新拆开，单子各自回原来的档案。')) return;
-  const i = db.customers.findIndex(x => x.id === b.keep.id);
-  if (i < 0) db.customers.push(b.keep); else db.customers[i] = Object.assign(db.customers[i], b.keep);
-  (b.drops || []).forEach(c => { if (!db.customers.some(x => x.id === c.id)) db.customers.push(c); });
-  (b.orders || []).forEach(t => { const o = (db.orders||[]).find(x => x.id === t.id); if (o) o.cid = t.cid; });
-  (b.recharges || []).forEach(t => { const r = (db.recharges||[]).find(x => x.id === t.id); if (r) r.cid = t.cid; });
-  (b.appts || []).forEach(t => { const a = (db.appointments||[]).find(x => x.id === t.id); if (a) a.cid = t.cid; });
-  const rest = mergeBakList(); rest.pop();
-  try { if (rest.length) localStorage.setItem(MERGE_BAK_KEY, JSON.stringify(rest)); else localStorage.removeItem(MERGE_BAK_KEY); } catch(e) {}
-  saveDB(); render();
-  toast('拆回去了');
-}
-/* ===== 学员重号：同一个手机号建过两份学员档案（历史账本里常这么攒出来）。
-   跟客户那份一样：只报告，合不合、留哪份都由老板娘自己点，能撤。 ===== */
-const STU_MERGE_BAK_KEY = 'yeda_merge_stu_bak_v1';
-const STU_STATUS_RANK = { '退学': 0, '结业': 1, '待开课': 2, '在读': 3 };
-function stuStats(s){
-  const paid = Number(s.paid) || 0, fee = Number(s.fee) || 0;
-  const refund = (s.payments||[]).filter(p => p.type === '退款').reduce((a,p) => a + (Math.abs(Number(p.amount))||0), 0);
-  return { paid: Math.round(paid*100)/100, fee, owe: Math.max(0, Math.round((fee - paid)*100)/100),
-           att: (s.att||[]).length, refund: Math.round(refund*100)/100, day: stuDay(s), tot: stuTotal(s) };
-}
-function dupStuGroups(){
-  const g = {};
-  (db.students||[]).forEach(s => {
-    const k = phoneKey(s.phone);
-    if (k.length < 7) return;                 /* 空号、短号不参与，免得把没关系的人认成一个 */
-    (g[k] = g[k] || []).push(s);
-  });
-  return Object.keys(g).filter(k => g[k].length > 1).map(k => ({ key: k, list: g[k] }));
-}
-/* 学员同名不同号：名字一样、手机号互不相同。换号重报、家长留了另一个号都会这样。
-   只报告；弹窗里再问一句「确认真是同一个人」。 */
-function stuNameGroups(){
-  const g = {};
-  (db.students||[]).forEach(s => {
-    const n = nameKey(s.name);
-    if (n.length < 2) return;
-    if (n === '未填名字' || n === '学员') return;
-    const k = phoneKey(s.phone);
-    if (k.length < 7) return;
-    (g[n] = g[n] || []).push(s);
-  });
-  return Object.keys(g).filter(n => {
-    const l = g[n];
-    if (l.length < 2) return false;
-    const ks = l.map(s => phoneKey(s.phone));
-    return new Set(ks).size === ks.length;
-  }).map(n => ({ key: 'n:' + n, kind: 'name', name: n, list: g[n] }));
-}
-function stuAllDupGroups(){
-  return dupStuGroups().map(g => ({ key: 'p:' + g.key, kind: 'phone', list: g.list }))
-    .concat(stuNameGroups());
-}
-function stuMergeBakList(){
-  try { const a = JSON.parse(localStorage.getItem(STU_MERGE_BAK_KEY) || '[]');
-    return Array.isArray(a) ? a.filter(x => x && x.at && x.keep) : []; } catch(e) { return []; }
-}
-function stuMergeBakGet(){ const a = stuMergeBakList(); return a.length ? a[a.length-1] : null; }
-function stuMergeBakPush(b){
-  const a = stuMergeBakList(); a.push(b);
-  while (a.length > 5) a.shift();
-  try { localStorage.setItem(STU_MERGE_BAK_KEY, JSON.stringify(a)); } catch(e) {}
-}
-function stuMergeBakPop(){
-  const a = stuMergeBakList(); const b = a.pop() || null;
-  try { if (a.length) localStorage.setItem(STU_MERGE_BAK_KEY, JSON.stringify(a)); else localStorage.removeItem(STU_MERGE_BAK_KEY); } catch(e) {}
-  return b;
-}
-function dupStuHTML(){
-  const gs = dupStuGroups();
-  const ng = stuNameGroups();
-  if (!gs.length && !ng.length) return '';
-  const bak = stuMergeBakGet();
-  const extra = gs.reduce((n,g) => n + g.list.length - 1, 0);
-  const rows = gs.slice(0, 20).map(g => {
-    const seg = g.list.map(s => {
-      const st = stuStats(s);
-      return esc(s.name || '未填名字') + ' · ' + esc(s.status || '') + ' · 已收 ¥' + money(st.paid) + (st.owe > 0 ? '（欠 ¥' + money(st.owe) + '）' : '');
-    }).join('　|　');
-    return `<div class="kv"><span class="k">${esc(g.list[0].phone || g.key)}<br><span style="font-size:11px;color:var(--muted);line-height:1.7">${seg}</span></span><button class="btn ghost mini" style="flex:none;margin:0;font-size:12px;padding:7px 12px" onclick="openStuMerge('p:${g.key}')">看怎么合</button></div>`;
-  }).join('');
-  const nrows = ng.slice(0, 20).map(g => {
-    const seg = g.list.map(s => {
-      const st = stuStats(s);
-      return esc(s.phone || '没留号') + ' · ' + esc(s.status || '') + ' · 已收 ¥' + money(st.paid) + (st.owe > 0 ? '（欠 ¥' + money(st.owe) + '）' : '');
-    }).join('　|　');
-    return `<div class="kv"><span class="k">${esc(g.name)}<br><span style="font-size:11px;color:var(--muted);line-height:1.7">${seg}</span></span><button class="btn ghost mini" style="flex:none;margin:0;font-size:12px;padding:7px 12px" onclick="openStuMerge('${g.key}')">看看是不是一个人</button></div>`;
-  }).join('');
-  return `<div class="card" style="background:#f8f6ff;border:1px solid #e2dbf5">
-    ${gs.length ? `<div style="font-weight:700;font-size:13.5px;margin-bottom:6px;color:#5e4f8a">有 ${extra} 份学员档案是同一个手机号</div>
-    <div style="font-size:12px;color:var(--muted);margin-bottom:8px;line-height:1.65">一个人被建过两次档，学费和打卡就分在两处记，看谁都像没学完。这里只把情况列出来，合不合、留哪份都由你自己点，系统不会自己合，也不会动任何一笔钱。</div>
-    ${rows}
-    ${gs.length > 20 ? '<div class="hint">先列前 20 组，合掉一些再回来看就轮到后面的。</div>' : ''}` : ''}
-    ${ng.length ? `<div style="font-weight:700;font-size:13.5px;margin:${gs.length ? '14px' : '0'} 0 6px;color:#5e4f8a">另有 ${ng.length} 组名字一样、号码不一样</div>
-    <div style="font-size:12px;color:var(--muted);margin-bottom:8px;line-height:1.65">可能是换号重报，也可能是同名两个人。点开看各自学到哪、已收多少，是不是一个人你自己认，认准了再合。</div>
-    ${nrows}
-    ${ng.length > 20 ? '<div class="hint">先列前 20 组，合掉一些再回来看就轮到后面的。</div>' : ''}` : ''}
-    ${bak ? `<div class="hint" style="margin-top:8px">上次合并：${custHistAgo(bak.at)}把 ${bak.drops.length} 份合进了「${esc(bak.keep.name || '')}」。<a style="color:#7a63c9;text-decoration:underline;cursor:pointer" onclick="undoStuMerge()">拆回去</a></div>` : ''}
-  </div>`;
-}
-function openStuMerge(key){
-  const g = stuAllDupGroups().find(x => x.key === key);
-  if (!g) { toast('这组已经处理过了'); render(); return; }
-  const isName = g.kind === 'name';
-  const ls = g.list.map(s => Object.assign({}, s, { _s: stuStats(s) }));
-  const diffCourse = ls.some(x => (x.course||'') !== (ls[0].course||''));
-  $('#modal').innerHTML = `
-  <div class="modal" onclick="if(event.target===this)closeModal()">
-    <div class="sheet">
-      <div class="hd"><div style="font-size:17px;font-weight:600">${isName ? '同名 ' + ls.length + ' 份学员档，先认人' : '同号 ' + ls.length + ' 份学员档，留哪一份'}</div><div class="x" onclick="closeModal()">✕</div></div>
-      <div class="hint" style="margin:0 0 10px">${isName ? '名字一样但号码不一样。<b>先看各自学到哪、已收多少，确认是同一个人再合</b>；要是两个人，点「先不合」。' : '选留下的一份，已收的钱、打卡的天数、定金都归到它名下；其余几份合完就不见了，合错了还能拆回去。'}</div>
-      ${ls.map((s, i) => {
-        const st = s._s;
-        return `<label class="item" style="align-items:flex-start;cursor:pointer">
-        <input type="radio" name="stuKeep" value="${s.id}" ${i === 0 ? 'checked' : ''} style="margin:9px 4px 0 0">
-        <div class="mid">
-          <div class="n1">${esc(s.name || '未填名字')} <span style="font-size:11px;font-weight:400;color:var(--muted)">${isName ? esc(s.phone || '没留号') + ' · ' : ''}${esc(courseKey(s.course||''))} · ${esc(s.status||'')}</span></div>
-          <div class="n2" style="line-height:1.7">已收 ¥${money(st.paid)} · 欠 ¥${money(st.owe)} · 打卡 ${st.att} 天<br>开课 ${esc(String(s.start||'未开课').slice(0,10))}${s.endDate ? ' · 结业 ' + esc(String(s.endDate).slice(0,10)) : ''}${st.refund > 0 ? ' · 已退 ¥' + money(st.refund) : ''}</div>
-        </div>
-      </label>`;
-      }).join('')}
-      ${diffCourse ? `<div style="margin-top:8px;padding:10px 12px;background:#fff8e8;border:1px solid #f5e3bd;border-radius:10px;font-size:11.5px;line-height:1.7;color:#8a6118">这两份报的不是同一个班，合完按你留下的那份算课种和天数；如果她其实是先后报了两个班，别合，改成在留下的那份上加一条备注更准。</div>` : ''}
-      <div class="row" style="margin-top:12px">
-        <button class="btn ghost" onclick="closeModal()">先不合</button>
-        <button class="btn" onclick="doStuMerge('${key}')">合到选中的这份</button>
-      </div>
-    </div>
-  </div>`;
-}
-function doStuMerge(key){
-  const g = stuAllDupGroups().find(x => x.key === key);
-  if (!g) { toast('这组已经处理过了'); return; }
-  const isName = g.kind === 'name';
-  const keepId = (document.querySelector('input[name="stuKeep"]:checked') || {}).value;
-  const keep = g.list.find(s => s.id === keepId);
-  if (!keep) { toast('先选留哪一份'); return; }
-  const drops = g.list.filter(s => s.id !== keep.id);
-  if (!drops.length) return;
-  const line = drops.map(d => '「' + (d.name||'') + '」（已收 ¥' + money(d.paid||0) + ' / 打卡 ' + (d.att||[]).length + ' 天）').join('、');
-  const sum = Math.round((Number(keep.paid||0) + drops.reduce((a,d) => a + (Number(d.paid)||0), 0)) * 100) / 100;
-  const attAll = new Set((keep.att||[]).concat(...drops.map(d => d.att||[]))).size;
-  if (!confirm((isName ? '先确认：这两份是同一个人吗？' + '\n\n' : '')
-      + '要把 ' + line + ' 合进「' + (keep.name||'') + '」吗？' + '\n\n'
-      + '合完：已收 ¥' + money(sum) + ' · 打卡 ' + attAll + ' 天' + '\n'
-      + '其余 ' + drops.length + ' 份档案会消失，钱一分不少都记在留下的这份上。' + '\n'
-      + (isName ? '号码留「' + (keep.phone || '没留号') + '」，另一个号会写进备注。' + '\n' : '')
-      + '合错了，在卡上点「拆回去」就能还原。')) return;
-  const r = mergeStu(keep, drops);
-  closeModal(); saveDB(); render();
-  toast('合好了：' + (keep.name||'') + ' 已收 ¥' + money(r.paid) + '，' + r.status);
-}
-function mergeStu(keep, drops){
-  stuMergeBakPush({ at: Date.now(), keep: JSON.parse(JSON.stringify(keep)),
-                    drops: JSON.parse(JSON.stringify(drops)), leadLinks: drops.map(d => ({ id: d.id, leadId: d.leadId || '' })) });
-  const statuses = [keep.status].concat(drops.map(d => d.status));
-  drops.forEach(d => {
-    keep.paid = Math.round((Number(keep.paid||0) + Number(d.paid||0)) * 100) / 100;
-    keep.payments = (keep.payments||[]).concat(d.payments||[])
-      .sort((a,b) => String(a.date||'').localeCompare(String(b.date||'')));
-    const att = Array.from(new Set((keep.att||[]).concat(d.att||[]))).sort();
-    if (att.length) keep.att = att;
-    keep.credit = Math.round((Number(keep.credit||0) + Number(d.credit||0)) * 100) / 100;
-    if (Number(d.listFee||0) > Number(keep.listFee||0)) keep.listFee = d.listFee;
-    if (d.holdDate && (!keep.holdDate || d.holdDate < keep.holdDate)) keep.holdDate = d.holdDate;
-    if (!keep.note && d.note) keep.note = d.note;      /* 先把她原来的备注接过来，再往后面加旧号，不然备注就被冲掉了 */
-    const oldPh = (d.phone && phoneKey(d.phone) !== phoneKey(keep.phone)) ? d.phone : '';
-    if (oldPh) keep.note = (keep.note ? keep.note + '；' : '') + '以前也留过 ' + oldPh + ' 这个号';
-    if (!keep.phone && d.phone) keep.phone = d.phone;
-    if (!keep.source && d.source) keep.source = d.source;
-    /* 意向挂到保留下来的这份，成交数才不虚高 */
-    (db.leads||[]).forEach(l => { if (l.studentId === d.id) l.studentId = keep.id; });
-  });
-  /* 人还在学就算在读；都结业才算结业；全是退学才算退学。
-     定完状态，开课日也按「那条状态的那份档案」来，不能取两份里最早的开课日 ——
-     她先结业了一期、又报一期在读，取最早那天就会算成第 60 天，卡上写「上满待结业」。 */
-  const all = [keep].concat(drops);
-  all.sort((a,b) => (STU_STATUS_RANK[b.status]||0) - (STU_STATUS_RANK[a.status]||0));
-  const anchor = all[0];
-  keep.status = anchor.status || keep.status;
-  keep.start = anchor.start || '';
-  keep.endDate = anchor.endDate || '';
-  keep.holdDate = anchor.holdDate || '';
-  if (keep.status === '在读' && !keep.start) keep.start = TODAY();
-  if (keep.status === '结业' && !keep.endDate) keep.endDate = TODAY();
-  const otherNames = drops.map(d => d.name).filter(n => n && nameKey(n) !== nameKey(keep.name));
-  if (otherNames.length) keep.note = (keep.note ? keep.note + '；' : '') + '原来是分开两份：' + otherNames.join('/');
-  const ids = drops.map(d => d.id);
-  db.students = (db.students||[]).filter(s => ids.indexOf(s.id) < 0);
-  return { paid: keep.paid, status: keep.status, att: (keep.att||[]).length };
-}
-function undoStuMerge(){
-  const b = stuMergeBakPop();
-  if (!b) { toast('没有可拆的合并'); return; }
-  db.students = (db.students||[]).filter(s => s.id !== b.keep.id).concat([JSON.parse(JSON.stringify(b.keep))]);
-  b.drops.forEach(d => { if (!(db.students||[]).some(s => s.id === d.id)) db.students.push(JSON.parse(JSON.stringify(d))); });
-  /* 意向还回各自那份 */
-  (b.leadLinks||[]).forEach(x => {
-    const l = (db.leads||[]).find(y => y.id === x.leadId);
-    if (l) l.studentId = x.id;
-  });
-  saveDB(); render();
-  toast('拆回去了，' + (b.drops.length + 1) + ' 份各回各位');
-}
 function saveCustomer(id){
   const g = k => ($('#'+k) ? $('#'+k).value.trim() : '');
   const data = {
@@ -2212,13 +1836,6 @@ function saveCustomer(id){
     db.customers[idx] = next;
     if (changed) pushCustHist(id, before, 'edit');
   } else {
-    const samePh = phoneMatches(data.phone)[0];
-    if (samePh && !confirm('这个手机号已经是「' + samePh.name + '」的了（来过 ' + (Number(samePh.visits)||0) + ' 次）。\n\n'
-        + '是同一个人：点「取消」，去她的档案里改\n'
-        + '确实是另一个人（家人共用号）：点「确定」照建')) {
-      toast('没建，去「' + samePh.name + '」的档案里改');
-      return;
-    }
     db.customers.push(Object.assign({
       id, firstVisit:'', lastVisit:'', visits:0, totalSpent:0, nextDue:''
     }, data));
@@ -2327,7 +1944,7 @@ function saveAlumniRef(sid){
   const on = box ? Array.from(box.children).find(x => x.classList.contains('on')) : null;
   if (!name) { toast('至少填叫什么'); return; }
   db.leads = db.leads || [];
-  if (phone && db.leads.some(l => samePhone(l.phone, phone))) { toast('这个人已经在意向名单里了'); return; }
+  if (phone && db.leads.some(l => l.phone && l.phone === phone)) { toast('这个人已经在意向名单里了'); return; }
   db.leads.push({ id: uid(), name, phone, course: on ? on.textContent.trim() : '全科班',
     source:'校友介绍', refBy: sid, stage:'咨询',
     note:(s ? s.name : '') + ' 介绍来的',
@@ -2375,7 +1992,7 @@ function refSave(id){
   const name = ($('#rf_name') ? $('#rf_name').value.trim() : '');
   const phone = ($('#rf_phone') ? $('#rf_phone').value.trim() : '');
   if (!name) { toast('至少填怎么称呼'); return; }
-  if (phone && db.customers.some(x => samePhone(x.phone, phone))) { toast('这个手机号已经在客户名单里了'); return; }
+  if (phone && db.customers.some(x => x.phone && x.phone === phone)) { toast('这个手机号已经在客户名单里了'); return; }
   if (phone && db.customers.some(x => x.name === name && !x.phone)) { }
   db.customers.push({ id: uid(), name, phone, shape: '', color: '', source: '老客介绍',
     pref: '', note: (c.name || '') + ' 带来的朋友', birthday: '', balance: 0,
@@ -2389,7 +2006,7 @@ function toLead(cid){
   const c = db.customers.find(x => x.id === cid);
   if (!c) { toast('先保存客户'); return; }
   db.leads = db.leads || [];
-  if (c.phone && db.leads.some(l => samePhone(l.phone, c.phone))){
+  if (c.phone && db.leads.some(l => l.phone && l.phone === c.phone)){
     toast('她已经在招生意向里了'); return;
   }
   db.leads.push({ id: uid(), name: c.name, phone: c.phone, course:'美甲培训',
@@ -2441,7 +2058,6 @@ function openRecharge(id){
       <label class="lb">备注</label>
       <input class="inp" id="r_note" placeholder="如：微信转账、另送一次手护">
       <button class="btn" style="margin-top:16px" onclick="doRecharge('${id}')">确认收到这笔钱</button>
-      <button class="btn ghost" style="margin-top:10px" onclick="openRefund('${id}')">反过来：卡里的钱要退给她</button>
       <div class="hint">充值是预收款，不算当月营收，别混在一起看。客人消费时开单选“储值扣款”，余额自动减。</div>
     </div>
   </div>`;
@@ -2465,25 +2081,23 @@ function doRecharge(id){
   toast('已充卡，余额 ' + money(c.balance));
 }
 
-/* 客人不玩了/充错了：把卡里的钱退回去。余额和「累计充值」同时减，台账才认 */
-/* 她用储值做过多少活：这部分本金已经消费掉了，退卡时不能再算成「她付过的本金」 */
-function spentByBalance(cid){
-  return Math.round((db.orders || []).filter(o => o && o.cid === cid && o.pay === '储值扣款')
-    .reduce((s,o) => s + (Number(o.amount) || 0), 0) * 100) / 100;
+/* ========== 退卡：客人不做了，把没花完的钱退回去 ==========
+   规矩：赠送的部分不退，只退她自己掏的本金；退完余额、累计实充、报表三处一起变 */
+function refundCap(c){
+  const bal = Number(c.balance) || 0;
+  const rt = Number(c.rechargeTotal) || 0;
+  const done = (db.recharges || []).filter(r => r.cid === c.id && (r.type === '退卡' || Number(r.amount||0) < 0))
+    .reduce((n,r) => n + Math.abs(Number(r.amount)||0), 0);
+  return Math.max(0, Math.min(bal, Math.round((rt - done) * 100) / 100));
 }
-/* 卡里还剩多少是本金：累计充过 - 用储值消费掉的；赠送的钱永远排在后面，不算本金 */
-function principalLeftOf(c){
-  if (!c) return 0;
-  const rc = Math.round((Number(c.rechargeTotal) || 0) * 100) / 100;
-  return Math.max(0, Math.round((rc - spentByBalance(c.id)) * 100) / 100);
-}
-function openRefund(id){
+function openRefundCard(id){
   const c = db.customers.find(x => x.id === id);
-  if (!c) { toast('先把客户档案保存一下'); return; }
-  const bal = Math.round((Number(c.balance)||0) * 100) / 100;
-  const principal = principalLeftOf(c);
-  const gift = Math.max(0, Math.round((bal - principal) * 100) / 100);
-  if (bal <= 0) { toast('她卡里现在是 ¥0，没有可退的钱'); return; }
+  if (!c) return;
+  const bal = Number(c.balance) || 0;
+  const topup = (db.recharges || []).filter(r => r.cid === c.id && Number(r.amount||0) > 0);
+  const paid = topup.reduce((n,r) => n + Number(r.amount||0), 0);
+  const bonus = topup.reduce((n,r) => n + Number(r.bonus||0), 0);
+  const cap = refundCap(c);
   $('#modal').innerHTML = `
   <div class="modal" onclick="if(event.target===this)closeModal()">
     <div class="sheet">
@@ -2491,45 +2105,33 @@ function openRefund(id){
         <div style="font-size:17px;font-weight:600">给 ${esc(c.name)} 退卡</div>
         <div class="x" onclick="closeModal()">✕</div>
       </div>
-      <div class="kv"><span class="k">卡里现在</span><b>¥${money(bal)}</b></div>
-      <div class="kv"><span class="k">其中她真付过的本金</span><b>¥${money(Math.min(bal, principal))}</b></div>
-      ${gift > 0 ? `<div class="kv"><span class="k">充值时送的（她没付过钱）</span><b style="color:#c4707f">¥${money(gift)}</b></div>` : ''}
-      <div class="kv"><span class="k">累计充过</span><b>¥${money(c.rechargeTotal||0)}</b></div>
+      <div class="kv"><span class="k">现在余额</span><b>¥${money(bal)}</b></div>
+      <div class="kv"><span class="k">她一共充过</span><b>¥${money(paid)}${bonus ? ' <span style="color:var(--muted);font-weight:400">（另送 ' + money(bonus) + '）</span>' : ''}</b></div>
+      <div class="kv"><span class="k">最多能退（赠送不退）</span><b style="color:#b5566f">¥${money(cap)}</b></div>
       <label class="lb">这次退她多少</label>
-      <input class="inp" id="r_refund" type="number" inputmode="decimal" placeholder="${bal}" oninput="rfFill(this.value)">
-      <div class="chips" style="margin-top:10px">
-        <span class="chip" onclick="rfFill(${bal})">全退 ¥${money(bal)}</span>
-      </div>
-      <label class="lb">为什么退 / 怎么退的</label>
-      <input class="inp" id="r_rnote" placeholder="如：微信原路退回、搬走了不来了">
-      <button class="btn" style="margin-top:16px" onclick="doRefund('${id}')">确认退给她</button>
-      ${gift > 0 ? `<div class="hint" style="color:#8a6118">全退 ¥${money(bal)} 里有 ¥${money(gift)} 是当初送的，她没为这笔付过钱；不想退送的那部分，就把金额改成 ¥${money(Math.min(bal, principal))}。</div>` : ''}
-      <div class="hint">退的钱从卡里扣掉，不算当月营收也不算退单；她以后再来充，等级按充过的重新算。</div>
+      <input class="inp" id="rf_amt" type="number" inputmode="decimal" value="${cap}">
+      <label class="lb">备注（为什么退、退到哪）</label>
+      <input class="inp" id="rf_note" placeholder="如：不做了，微信退回">
+      <button class="btn" style="margin-top:16px;background:#b5566f" onclick="refundCard('${c.id}')">确认退这笔钱</button>
+      <div class="hint">退卡只退她实充的本金，充值时送的金额不退。退了以后余额、累计充值和报表里的「本月退卡」会一起改，不用再手改数字。</div>
     </div>
   </div>`;
-  setTimeout(function(){ const el = $('#r_refund'); if (el) el.focus(); }, 60);
 }
-function rfFill(v){
-  const el = $('#r_refund'); if (el) { el.value = Math.round((Number(v)||0)*100)/100; }
-}
-function doRefund(id){
+function refundCard(id){
   const c = db.customers.find(x => x.id === id);
   if (!c) return;
-  const bal = Math.round((Number(c.balance)||0) * 100) / 100;
-  const amt = Math.round((Number($('#r_refund').value) || 0) * 100) / 100;
-  const note = ($('#r_rnote').value || '').trim();
-  const principal0 = principalLeftOf(c);
-  const giftOut = Math.max(0, Math.round((amt - principal0) * 100) / 100);
+  const amt = Math.round((Number(($('#rf_amt')||{}).value) || 0) * 100) / 100;
   if (!(amt > 0)) { toast('填一下退多少'); return; }
-  if (amt > bal + 0.001) { toast('她卡里只有 ¥' + money(bal) + '，退不了这么多'); return; }
-  c.balance = Math.round((bal - amt) * 100) / 100;
+  if (amt > (Number(c.balance)||0) + 0.001) { toast('退的比余额还多（余额 ' + money(c.balance||0) + '）'); return; }
+  const cap = refundCap(c);
+  if (amt > cap + 0.001) { toast('赠送的不退，最多退 ' + money(cap)); return; }
+  c.balance = Math.round(((Number(c.balance)||0) - amt) * 100) / 100;
   c.rechargeTotal = Math.max(0, Math.round(((Number(c.rechargeTotal)||0) - amt) * 100) / 100);
   db.recharges = db.recharges || [];
-  db.recharges.push({ id: uid(), cid: c.id, name: c.name, date: TODAY(), kind: 'refund',
-    amount: -amt, bonus: 0, bonusOut: giftOut, note: note || '退卡' });
+  db.recharges.push({ id: uid(), cid: c.id, name: c.name, date: TODAY(), type: '退卡',
+    amount: -amt, bonus: 0, note: ($('#rf_note').value || '').trim() });
   saveDB(); closeModal(); render();
-  toast(giftOut > 0 ? '已退 ' + money(amt) + '，其中 ' + money(giftOut) + ' 是当初送的；卡里还剩 ' + money(c.balance)
-    : '已退 ' + money(amt) + '，卡里还剩 ' + money(c.balance));
+  toast('已退 ' + money(amt) + '，余额 ' + money(c.balance));
 }
 
 /* ========== 次卡：卖出去几次，来一次扣一次 ========== */
@@ -2550,11 +2152,6 @@ function cardCovers(card, n){
 function cardOutSum(card, items){
   return (items || []).filter(it => !cardCovers(card, it.n))
     .reduce((s,i) => s + Number(i.p || 0), 0);
-}
-function cardOfOrder(o){
-  const k = (o && o.cardId) ? (db.cards || []).find(x => x && x.id === o.cardId) : null;
-  if (k) return k;
-  return { name: (o && o.cardUsed) || '' };
 }
 function cardsOf(cid){
   return (db.cards || []).filter(x => x && x.cid === cid && Number(x.left) > 0)
@@ -2604,7 +2201,6 @@ function useCardNow(id){
   ui.bill.useCard = (ui.bill.useCard === id) ? '' : id;
   /* 卡管得着的部分不收钱；这单要是还加了钻饰、加固、延长，那部分照样得收（金额栏自动跟项目算） */
   ui.bill.amount = '';
-  ui.bill.disc = null;                     /* 次卡和会员折扣不叠着算，二选一，省得算重复 */
   const out = ui.bill.useCard ? cardOutSum(x, ui.bill.items) : 0;
   render();
   if (!ui.bill.useCard) { toast('不用卡了'); return; }
@@ -2624,12 +2220,8 @@ function billItemsWord(b){ const it = (b && b.items) || [];
   const s = it.map(i => i && i.n).filter(Boolean).join('、');
   return s.length > 24 ? s.slice(0, 24) + '…' : (s || '还没选项目'); }
 function billMoneyNow(b){
-  const items = (b && b.items) || [];
-  const auto = items.reduce((x, i) => x + Number((i && i.p) || 0), 0);
-  /* 用了次卡：卡顶掉的那一项不算钱，顶部横幅要和下面合计条说同一个数 */
-  const card = (b && b.useCard) ? (db.cards || []).filter(k => k && k.id === b.useCard)[0] : null;
-  const real = card ? cardOutSum(card, items) : auto;
-  const v = (b && b.amount !== '' && b.amount !== undefined && b.amount !== null) ? Number(b.amount) : real;
+  const auto = ((b && b.items) || []).reduce((x, i) => x + Number((i && i.p) || 0), 0);
+  const v = (b && b.amount !== '' && b.amount !== undefined && b.amount !== null) ? Number(b.amount) : auto;
   return Math.max(0, Number(v) || 0); }
 function billHas(b){ if (!b) return false;
   return !!(b.cid || (b.items || []).length || (b.amount !== '' && b.amount !== undefined && b.amount !== null) || b.note); }
@@ -2692,16 +2284,10 @@ function billTopBar(){
   return '<div style="margin-bottom:12px;padding:11px 13px;background:#fdf3f6;border:1px solid #f2dae2;border-radius:12px">'
     + '<div style="font-size:13px;color:#8a6f7a">这一单记给</div>'
     + '<div style="font-size:17px;font-weight:700;color:#b5566f;margin-top:2px">' + esc(billWho(b)) + '</div>'
-    + billTopLineHTML()
+    + '<div style="font-size:11.5px;color:#8a6f7a;margin-top:4px">' + (n ? n + ' 项 · ' : '') + '¥' + money(billMoneyNow(b))
+    + ' · ' + esc(b.staff || staffList()[0] || '') + ' 做的</div>'
     + '<div style="font-size:11px;color:#a08d95;margin-top:3px">给谁收钱、谁做的，先看一眼这里对不对。</div>'
     + '</div>';
-}
-/* 顶部横幅上的「N 项 · ¥多少」：加项目、改折扣之后要跟着变，不然嘴上说 612、横幅还挂着 112 */
-function billTopLineHTML(){
-  const b = ui.bill || {};
-  const n = (b.items || []).length;
-  return '<div id="billTopLine" style="font-size:11.5px;color:#8a6f7a;margin-top:4px">' + (n ? n + ' 项 · ' : '') + '¥' + money(billMoneyNow(b))
-    + ' · ' + esc(b.staff || staffList()[0] || '') + ' 做的</div>';
 }
 function billStaleBar(){
   const b = ui.bill;
@@ -2725,10 +2311,7 @@ function setBillCust(v){
   applyBillCust(v);
 }
 function applyBillCust(v){
-  const had = !!ui.bill.disc;
   ui.bill.cid = v;
-  ui.bill.disc = null;                     /* 换人了，上一位的会员价不能留在这单上 */
-  if (had) ui.bill.amount = '';
   if (v !== 'new') delete ui.bill._nm;
   if (billHas(ui.bill) && !ui.bill._at) ui.bill._at = Date.now();
   const box = $('#billNew');
@@ -2769,7 +2352,6 @@ function toggleItem(i){
   const idx = ui.bill.items.findIndex(x => x.n === SERVICES[i].n);
   if (idx >= 0) ui.bill.items.splice(idx,1);
   else ui.bill.items.push({ n: SERVICES[i].n, p: SERVICES[i].p });
-  billKeepDisc();
   $('#billItems').innerHTML = chipsHTML();
   updateBillSum();
 }
@@ -2788,13 +2370,11 @@ function addCustomItem(){
   if (!n) return;
   const p = prompt('价格（元）', '0');
   ui.bill.items.push({ n: n.trim(), p: Number(p) || 0 });
-  billKeepDisc();
   $('#billItems').innerHTML = chipsHTML();
   updateBillSum();
 }
 function removeCustom(n){
   ui.bill.items = ui.bill.items.filter(x => x.n !== n);
-  billKeepDisc();
   $('#billItems').innerHTML = chipsHTML();
   updateBillSum();
 }
@@ -2803,12 +2383,9 @@ function updateBillSum(){
   const auto = cc ? cardOutSum(cc, ui.bill.items) : ui.bill.items.reduce((s,i) => s + Number(i.p||0), 0);
   const val = ui.bill.amount === '' ? auto : Number(ui.bill.amount)||0;
   const box = $('#billSum');
-  const dw = billDiscWord();
-  if (box) box.innerHTML = `<span class="s1">合计应收${dw ? '<br><span style="font-size:11px;color:#8a6118;font-weight:400">' + dw + (auto !== val ? '，按价目是 ¥' + money(auto) : '') + '</span>' : ''}</span><span class="s2">¥${money(val)}</span>`;
+  if (box) box.innerHTML = `<span class="s1">合计应收</span><span class="s2">¥${money(val)}</span>`;
   const amt = $('#billAmount');
   if (amt && ui.bill.amount === '' && document.activeElement !== amt) amt.value = auto || '';
-  const top = $('#billTopLine');
-  if (top) top.outerHTML = billTopLineHTML();
   const tip = $('#billTip');
   if (tip) tip.innerHTML = upsellTip();
 }
@@ -2893,7 +2470,7 @@ function viewBill(){
     <label class="lb">实收金额</label>
     <input class="inp" id="billAmount" type="number" inputmode="decimal"
       placeholder="不填则按项目自动合计" value="${ui.bill.amount}"
-      oninput="ui.bill.amount=this.value;ui.bill.disc=null;updateBillSum()">
+      oninput="ui.bill.amount=this.value;updateBillSum()">
     <div class="sum" id="billSum"></div>
     ${firstCouponBox}${memberBox}${cardBox}${cardUpBox}
     <div id="billTip"></div>
@@ -2920,8 +2497,7 @@ function viewBill(){
 function applyFirstCoupon(){
   const auto = (ui.bill.items || []).reduce((s,i) => s + Number(i.p||0), 0);
   if (!auto) { toast('先选个服务项目'); return; }
-  ui.bill.disc = { k:'first' };
-  ui.bill.amount = billDiscCalc();
+  ui.bill.amount = Math.max(0, auto - 20);
   ui.bill.coupon = true;
   render();
   toast('已按新客首单减 20，实收 ' + money(ui.bill.amount));
@@ -2931,43 +2507,13 @@ function applyRefBonus(){
   if (!auto) { toast('先选个服务项目'); return; }
   const c = db.customers.find(x => x.id === ui.bill.cid);
   const who = c && c.refBy ? db.customers.find(x => x.id === c.refBy) : null;
-  ui.bill.disc = { k:'ref' };
-  ui.bill.amount = billDiscCalc();
+  ui.bill.amount = Math.max(0, auto - 20);
   ui.bill.coupon = true;
   ui.bill.refBonus = true;
   render();
   toast('已减 20，收款后给 ' + ((who && who.name) || '介绍人') + ' 记一功');
 }
 function isPkg(n){ return /套餐/.test(String(n || '')); }
-/* 折扣记在单子上：会员价/首单减20/介绍人减20 点过之后，加减项目金额要跟着重算，
-   不然改完项目还挂着刚才那个数，就多收或少收了 */
-function billAutoSum(){
-  const cc = ui.bill.useCard ? (db.cards||[]).filter(k => k.id === ui.bill.useCard)[0] : null;
-  const items = ui.bill.items || [];
-  const auto = cc ? cardOutSum(cc, items) : items.reduce((s,i) => s + Number(i.p||0), 0);
-  return { auto: Math.round(auto*100)/100, cc, items };
-}
-function billDiscCalc(){
-  const { auto, cc, items } = billAutoSum();
-  const d = ui.bill.disc;
-  if (!d || cc) return auto;                       /* 用次卡的这单不叠折扣 */
-  if (d.k === 'member'){
-    const pkgSum = items.filter(i => isPkg(i.n)).reduce((s,i) => s + Number(i.p||0), 0);
-    return Math.round((auto - pkgSum) * Number(d.rate||1)) + pkgSum;
-  }
-  return Math.max(0, auto - 20);
-}
-function billKeepDisc(){                            /* 项目一变，把折扣按新项目重算一遍 */
-  if (!ui.bill.disc) return;
-  ui.bill.amount = billDiscCalc();
-}
-function billDiscWord(){
-  const d = ui.bill.disc;
-  if (!d) return '';
-  if (d.k === 'member') return (d.n || '会员') + ' ' + (Number(d.rate) === 0.9 ? '9' : '9.5') + ' 折已算进去';
-  if (d.k === 'ref') return '首单减 20 + 介绍人记一功';
-  return '新客首单减 20 已算进去';
-}
 function applyMemberPrice(){
   const items = ui.bill.items || [];
   const auto = items.reduce((s,i) => s + Number(i.p||0), 0);
@@ -2976,8 +2522,8 @@ function applyMemberPrice(){
   const lv = cardLevel(c);
   if (!lv.n) { toast('她还不是会员'); return; }
   const pkgSum = items.filter(i => isPkg(i.n)).reduce((s,i) => s + Number(i.p||0), 0);
-  ui.bill.disc = { k:'member', rate: lv.rate, n: lv.n };
-  ui.bill.amount = billDiscCalc();
+  const single = auto - pkgSum;
+  ui.bill.amount = Math.round(single * lv.rate) + pkgSum;
   ui.bill.card = lv.n;
   render();
   toast(lv.n + '价，实收 ' + money(ui.bill.amount) + (pkgSum ? '（套餐部分不打折）' : ''));
@@ -3019,18 +2565,9 @@ function submitBill(){
     const name = ($('#b_name')||{}).value ? $('#b_name').value.trim() : '';
     const phone = ($('#b_phone')||{}).value ? $('#b_phone').value.trim() : '';
     if (!name) { toast('新客户姓名不能空'); return; }
-    /* 同手机号还当新客开：会把一个人拆成两份档案，银卡折扣、到店次数、次卡、储值全对不上 */
-    const samePh = phoneMatches(phone).filter(x => x.id !== b.cid)[0];
-    if (samePh && !b._dupOk && confirm('这个手机号是「' + samePh.name + '」的（来过 '
-        + (Number(samePh.visits)||0) + ' 次，累计 ¥' + money(samePh.totalSpent) + '）。\n\n'
-        + '点「确定」= 就是她，这单记她名下（会员价、次数、次卡都算她头上）\n'
-        + '点「取消」= 是另一个人（家人共用这个号），照新客建一份')) {
-      c = samePh;
-    } else {
-      c = { id: uid(), name, phone, shape:'', color:'', source:'', pref:'', note:'', birthday:'',
-            balance:0, firstVisit: TODAY(), lastVisit:'', visits:0, totalSpent:0, nextDue:'' };
-      db.customers.push(c);
-    }
+    c = { id: uid(), name, phone, shape:'', color:'', source:'', pref:'', note:'', birthday:'',
+          balance:0, firstVisit: TODAY(), lastVisit:'', visits:0, totalSpent:0, nextDue:'' };
+    db.customers.push(c);
   } else {
     c = db.customers.find(x => x.id === b.cid);
     if (!c) { toast('客户不存在'); return; }
@@ -3049,11 +2586,13 @@ function submitBill(){
   c.nextDue = addDays(t, Number(db.settings.cycleDays)||35);
 
   if (b.coupon) c.firstCouponUsed = true;
-  let refCredit = null;
   if (b.refBonus && c.refBy && !c.refUsed) {
     c.refUsed = true;
-    const who = refCreditAdd(c.refBy, amount);
-    if (who) refCredit = { cid: who.id, cname: who.name, amount: Number(amount) || 0, date: t };
+    const who = db.customers.find(x => x.id === c.refBy);
+    if (who){
+      who.refDeals = (Number(who.refDeals) || 0) + 1;
+      who.refMoney = Math.round(((Number(who.refMoney) || 0) + amount) * 100) / 100;
+    }
   }
   if (b.card) c.lastCard = b.card;
   const oid = uid();
@@ -3062,9 +2601,7 @@ function submitBill(){
     id: oid, cid: c.id, name: c.name, phone: c.phone || '',
     date: t, items: itemsNow, amount, pay: useCard ? (amount > 0 ? (b.pay || '微信') : '次卡扣') : b.pay, note: b.note || '',
     cardUsed: useCard ? (useCard.name || '次卡') : '',
-    cardId: useCard ? useCard.id : '',
     staff: b.staff || staffList()[0] || '老板娘', card: b.card || '',
-    refCredit: refCredit,
     at: Date.now()
   });
   /* 卖出去的次卡要记几次，不然下次来谁知道她还能做几次 */
@@ -3099,119 +2636,10 @@ function submitBill(){
 }
 
 /* 开错了能改、能删 */
-/* 介绍人那笔「记一功」以前只在收钱那一下记在介绍人档案上，单子上一丝痕迹都没有：
-   单子改给别人、删了重开，那一功都不会退，介绍人白赚一个；反过来真正那个人也没记上。 */
-function refCreditAdd(cid, amount){
-  const w = db.customers.find(x => x.id === cid);
-  if (!w) return null;
-  w.refDeals = (Number(w.refDeals) || 0) + 1;
-  w.refMoney = Math.round(((Number(w.refMoney) || 0) + Number(amount || 0)) * 100) / 100;
-  return w;
-}
-function refCreditSub(cid, amount){
-  const w = db.customers.find(x => x.id === cid);
-  if (!w) return;
-  w.refDeals = Math.max(0, (Number(w.refDeals) || 0) - 1);
-  w.refMoney = Math.max(0, Math.round(((Number(w.refMoney) || 0) - Number(amount || 0)) * 100) / 100);
-}
-/* 一功只有个数和金额、没记哪天，也没法跟单子对：改成从单子反推一遍，
-   谁的功是哪几单给的、哪天给的，全从单子上查得到出处。 */
-function refLedgerAll(){
-  const g = {};
-  (db.orders || []).forEach(o => {
-    const r = o && o.refCredit;
-    if (!r || !r.cid) return;
-    if (!g[r.cid]) g[r.cid] = { cid: r.cid, name: r.cname || '', n: 0, sum: 0, last: '', items: [] };
-    const x = g[r.cid];
-    const amt = Math.round(Number(r.amount || 0) * 100) / 100;
-    x.n++;
-    x.sum = Math.round((x.sum + amt) * 100) / 100;
-    const d = r.date || o.date || '';
-    if (d > x.last) x.last = d;
-    x.items.push({ d: d, who: o.name || '', amt: amt, oid: o.id });
-  });
-  return Object.keys(g).map(k => {
-    const x = g[k];
-    const c = db.customers.find(a => a.id === x.cid);
-    x.name = c ? c.name : (x.name || '（已删的客人）');
-    x.deals = c ? (Number(c.refDeals) || 0) : 0;
-    x.money = c ? (Number(c.refMoney) || 0) : 0;
-    x.ok = !!c && x.deals === x.n && Math.abs(x.money - x.sum) < 0.005;
-    x.items.sort((a, b) => (a.d < b.d ? 1 : (a.d > b.d ? -1 : 0)));
-    return x;
-  }).sort((a, b) => b.sum - a.sum);
-}
-function refLedgerFix(){
-  let n = 0;
-  refLedgerAll().forEach(x => {
-    const c = db.customers.find(a => a.id === x.cid);
-    if (!c) return;
-    if ((Number(c.refDeals) || 0) !== x.n || Math.abs((Number(c.refMoney) || 0) - x.sum) >= 0.005) {
-      c.refDeals = x.n;
-      c.refMoney = x.sum;
-      n++;
-    }
-  });
-  saveDB();
-  render();
-  toast(n ? ('按单子重算好了，' + n + ' 个人的功改回来了') : '档案和单子本来就一致，没动');
-}
-function orderLastDateOf(cid){
-  let m = '';
-  (db.orders||[]).forEach(o => { if (o && o.cid === cid && o.date && o.date > m) m = o.date; });
-  return m;
-}
-var OE_ITEMS = [], OE_OPEN = false;
-function oeMoney(){
-  return Math.round(OE_ITEMS.reduce((a, i) => a + Number(i.p || 0), 0) * 100) / 100;
-}
-function oeChipsHTML(){
-  /* 收起时只显示这一单选了什么（19 项全铺开会把「保存」挤到屏幕外面去） */
-  if (!OE_OPEN) {
-    const picked = OE_ITEMS.map(it => `<span class="chip on">${esc(it.n)} ${it.p}</span>`).join('')
-      || '<span class="hint">还没选她做了什么</span>';
-    return picked + `<span class="chip" style="border-style:dashed;color:var(--deep)" onclick="oeOpen()">＋ 换项目</span>`;
-  }
-  return SERVICES.map((s, i) => {
-    const on = OE_ITEMS.some(x => x.n === s.n);
-    return `<span class="chip ${on ? 'on' : ''}" onclick="oeToggle(${i})">${esc(s.n)} ${s.p}</span>`;
-  }).join('')
-    + OE_ITEMS.filter(it => !SERVICES.some(s => s.n === it.n))
-      .map(it => `<span class="chip on" onclick="oeRemove('${esc(it.n)}')">${esc(it.n)} ${it.p} ✕</span>`).join('')
-    + `<span class="chip" style="border-style:dashed;color:var(--deep)" onclick="oeAdd()">＋ 自定义</span>`
-    + `<span class="chip" style="border-style:dashed" onclick="oeClose()">收起来</span>`;
-}
-function oeOpen(){ OE_OPEN = true; oeRender(); }
-function oeClose(){ OE_OPEN = false; oeRender(); }
-function oeHint(){
-  return '按价目合计 ¥' + money(oeMoney()) + '（实收自己填，两边不必须一样）';
-}
-function oeRender(){
-  const b = $('#o_items'); if (b) b.innerHTML = oeChipsHTML();
-  const h = $('#o_items_hint'); if (h) h.innerHTML = oeHint();
-}
-function oeToggle(i){
-  const n = SERVICES[i].n;
-  const k = OE_ITEMS.findIndex(x => x.n === n);
-  if (k >= 0) OE_ITEMS.splice(k, 1);
-  else OE_ITEMS.push({ n: SERVICES[i].n, p: SERVICES[i].p });
-  oeRender();
-}
-function oeRemove(n){ OE_ITEMS = OE_ITEMS.filter(x => x.n !== n); oeRender(); }
-function oeAdd(){
-  const n = prompt('项目名称（比如：贴钻、脚甲护理、卡通手绘）');
-  if (!n) return;
-  const p = prompt('价格（元）', '0');
-  OE_ITEMS.push({ n: n.trim(), p: Number(p) || 0 });
-  oeRender();
-}
 function openEditOrder(oid){
   const o = db.orders.find(x => x.id === oid);
   if (!o) { toast('找不到这单'); return; }
   const pn = (o.items||[]).map(i=>i.n).join('、') || '服务';
-  const isCard = !!o.cardId || (o.pay || '') === '次卡扣';
-  OE_ITEMS = (o.items||[]).map(x => ({ n: x.n, p: Number(x.p || 0) }));
-  OE_OPEN = false;
   $('#modal').innerHTML = `
   <div class="modal" onclick="if(event.target===this)closeModal()">
     <div class="sheet">
@@ -3220,22 +2648,12 @@ function openEditOrder(oid){
         <div class="x" onclick="closeModal()">✕</div>
       </div>
       <div class="hint" style="margin-bottom:10px">${esc(o.name||'')} · ${esc(pn)}</div>
-      <label class="lb">这一单算谁的</label>
-      <select class="inp" id="o_cust">${db.customers.slice().sort((a,b)=>String(a.name||'').localeCompare(String(b.name||''),'zh')).map(x=>`<option value="${esc(x.id)}"${x.id===o.cid?' selected':''}>${esc(x.name||'')}${x.phone?' · '+esc(x.phone):''}</option>`).join('')}</select>
       <label class="lb">日期</label>
       <input class="inp" id="o_date" type="date" value="${esc(o.date)}">
-      <label class="lb">做了哪几项</label>
-      ${isCard
-        ? `<div class="chips">${(o.items||[]).map(it=>`<span class="chip on" style="opacity:.6">${esc(it.n)}</span>`).join('') || '<span class="hint">这单没记项目</span>'}</div>
-           <div class="hint" style="margin-top:5px">这单是用次卡扣的，项目跟卡里的次数绑着；要改项目，先把这一单删了，再按对的项目给她重开一张。</div>`
-        : `<div class="chips" id="o_items">${oeChipsHTML()}</div>
-           <div class="hint" id="o_items_hint" style="margin-top:5px">${oeHint()}</div>`}
       <label class="lb">实收金额（元）</label>
       <input class="inp" id="o_amount" type="number" inputmode="decimal" value="${Number(o.amount)||0}">
       <label class="lb">怎么收的</label>
-      ${(o.cardId || (o.pay||'') === '次卡扣')
-        ? `<input class="inp" id="o_pay" value="次卡扣" disabled>`
-        : `<select class="inp" id="o_pay">${PAYS.map(p=>`<option${p===o.pay?' selected':''}>${p}</option>`).join('')}</select>`}
+      <select class="inp" id="o_pay">${PAYS.map(p=>`<option${p===o.pay?' selected':''}>${p}</option>`).join('')}</select>
       <label class="lb">备注</label>
       <input class="inp" id="o_note" value="${esc(o.note||'')}" placeholder="可不填">
       <button class="btn" style="margin-top:14px" onclick="saveOrder('${o.id}')">保存</button>
@@ -3249,91 +2667,12 @@ function saveOrder(oid){
   if (!o) { toast('找不到这单'); return; }
   const d = ($('#o_date')||{}).value || o.date;
   const amt = Number(($('#o_amount')||{}).value);
-  /* 用次卡做的单本来就不收钱（0 元），别拿「金额要大于 0」把整张单子锁死 */
-  const isCardOrder = !!o.cardId || (o.pay || '') === '次卡扣';
-  if (!(amt > 0) && !(isCardOrder && amt >= 0)) { toast('金额要大于 0'); return; }
-  /* 她到底做了什么：以前这单只能删了重开，项目排行就跟着歪 */
-  const newItems = (OE_ITEMS || []).map(x => ({ n: x.n, p: Number(x.p || 0) }));
-  if (!isCardOrder && !newItems.length) { toast('至少选一项她做了什么'); return; }
+  if (!(amt > 0)) { toast('金额要大于 0'); return; }
   const c = db.customers.find(x => x.id === o.cid);
   const old = Number(o.amount) || 0;
   const oldDate = o.date;
-  const oldPay = o.pay || '';
-  const newPay = ($('#o_pay')||{}).value || o.pay;
-  const newCid = ($('#o_cust')||{}).value || o.cid;
-  const moving = newCid !== o.cid;
-  const nc = moving ? db.customers.find(x => x.id === newCid) : c;
-  if (moving) {
-    /* 记错人的单：从原来那位身上摘下来，挂到对的人名下，两边账都要跟着动 */
-    if (o.cardId) { toast('这单是用次卡做的，换人会跟卡里的次数对不上；先删了这一单，再给对的人开'); return; }
-    if (!nc) { toast('找不到要换过去的那位客人'); return; }
-    if (newPay === '储值扣款' && (Number(nc.balance)||0) < amt) {
-      toast('她卡里只剩 ' + money(nc.balance) + '，这单要扣 ' + money(amt)); return;
-    }
-    let refBack = '';
-    if (o.refCredit && o.refCredit.cid) {
-      refCreditSub(o.refCredit.cid, o.refCredit.amount);
-      if (c && c.refUsed) c.refUsed = false;
-      refBack = '；' + (o.refCredit.cname || '介绍人') + ' 那一功撤回了';
-      o.refCredit = null;
-    }
-    if (c) {
-      if (oldPay === '储值扣款') c.balance = Math.round(((Number(c.balance)||0) + old) * 100) / 100;
-      c.totalSpent = Math.max(0, Math.round(((Number(c.totalSpent)||0) - old) * 100) / 100);
-      c.visits = Math.max(0, (Number(c.visits)||0) - 1);
-    }
-    o.cid = newCid; o.name = nc.name;
-    o.date = d; o.amount = amt; o.pay = newPay;
-    if (!isCardOrder) o.items = newItems;
-    o.note = ($('#o_note')||{}).value || '';
-    if (c) {
-      /* 挪走之后她名下可能一单都不剩：最近到店日和下次该来日要跟着清空，不能留着旧日期 */
-      const ld = orderLastDateOf(c.id);
-      c.lastVisit = ld || '';
-      c.nextDue = ld ? addDays(ld, Number(db.settings.cycleDays)||35) : '';
-    }
-    if (newPay === '储值扣款') nc.balance = Math.round(((Number(nc.balance)||0) - amt) * 100) / 100;
-    /* 她要是真被人带来的新客，这一功就记到她的介绍人头上 */
-    let refNew = '';
-    if (nc.refBy && !nc.refUsed && !(Number(nc.visits) || 0)) {
-      const rw = refCreditAdd(nc.refBy, amt);
-      if (rw) {
-        nc.refUsed = true;
-        o.refCredit = { cid: rw.id, cname: rw.name, amount: amt, date: o.date || TODAY() };
-        refNew = '；' + rw.name + ' 名下也记上一功';
-      }
-    }
-    nc.totalSpent = Math.round(((Number(nc.totalSpent)||0) + amt) * 100) / 100;
-    nc.visits = (Number(nc.visits)||0) + 1;
-    if (!nc.firstVisit) nc.firstVisit = d;
-    if (!nc.lastVisit || d > nc.lastVisit) { nc.lastVisit = d; nc.nextDue = addDays(d, Number(db.settings.cycleDays)||35); }
-    saveDB(); closeModal(); render();
-    toast('这一单改到 ' + nc.name + ' 名下了，' + money(amt) + refBack + refNew);
-    return;
-  }
-  /* 改金额、改收钱方式：储值扣款这头的钱要跟着动。以前这里一动不动，
-     把 500 改成 300 她卡里还是白少 200；把微信改成储值扣款等于白做一单。 */
-  const wasBal = oldPay === '储值扣款' ? old : 0;
-  const nowBal = newPay === '储值扣款' ? amt : 0;
-  const balDelta = Math.round((wasBal - nowBal) * 100) / 100;
-  if (c && balDelta) {
-    const nb = Math.round(((Number(c.balance) || 0) + balDelta) * 100) / 100;
-    if (nb < -0.004) { toast('卡里只剩 ' + money(c.balance) + '，这单要扣 ' + money(nowBal)); return; }
-    c.balance = Math.max(0, nb);
-  }
   o.date = d; o.amount = amt;
-  o.pay = newPay;
-  if (!isCardOrder) o.items = newItems;
-  /* 这单算过介绍人一功：金额改了，那笔「花了多少」也要跟着改，不然报表里挂个旧数 */
-  if (o.refCredit && o.refCredit.cid) {
-    const w = db.customers.find(x => x.id === o.refCredit.cid);
-    if (w) {
-      const delta = Math.round((amt - Number(o.refCredit.amount || 0)) * 100) / 100;
-      if (delta) w.refMoney = Math.max(0, Math.round(((Number(w.refMoney) || 0) + delta) * 100) / 100);
-    }
-    o.refCredit.amount = amt;
-    if (!o.refCredit.date) o.refCredit.date = o.date || TODAY();
-  }
+  o.pay = ($('#o_pay')||{}).value || o.pay;
   o.note = ($('#o_note')||{}).value || '';
   if (c) {
     if (amt !== old) c.totalSpent = Math.round(((c.totalSpent||0) - old + amt) * 100) / 100;
@@ -3342,8 +2681,7 @@ function saveOrder(oid){
       c.nextDue = addDays(d, Number(db.settings.cycleDays)||35);
     }
   }
-  saveDB(); closeModal(); render();
-  toast('改好了，' + money(amt) + (balDelta > 0 ? '；退回卡里 ' + money(balDelta) : (balDelta < 0 ? '；从卡里扣了 ' + money(-balDelta) : '')));
+  saveDB(); closeModal(); render(); toast('改好了，' + money(amt));
 }
 
 const CUST_HIST_DAYS = 7, CUST_HIST_MAX = 30;
@@ -3413,21 +2751,11 @@ function delOrder(oid){
   const idx = db.orders.findIndex(x => x.id === oid);
   if (idx < 0) { toast('找不到这单'); return; }
   const o = db.orders[idx];
-  if (!confirm('删掉这一单？\n' + (o.date||'') + ' ' + (o.name||'') + ' ¥' + money(o.amount) + '\n删了报表跟着变。'
-      + (o.pay === '储值扣款' ? '这单是从储值里扣的，删了 ¥' + money(o.amount) + ' 会退回她的余额。\n' : '')
-      + (o.cardUsed ? '这单用了「' + o.cardUsed + '」，删了会还她 1 次。\n' : '')
-      + '删错了，7 天内在「报表 → 刚删掉的单」里点一下就能救回来。')) return;
+  if (!confirm('删掉这一单？\n' + (o.date||'') + ' ' + (o.name||'') + ' ¥' + money(o.amount) + '\n删了报表跟着变。删错了，7 天内在「报表 → 刚删掉的单」里点一下就能救回来。')) return;
   const c = db.customers.find(x => x.id === o.cid);
-  /* 这单给介绍人记过一功：单删了，那一功也要撤回，不然介绍人白赚一个 */
-  if (o.refCredit && o.refCredit.cid) {
-    refCreditSub(o.refCredit.cid, o.refCredit.amount);
-    if (c && c.refUsed) c.refUsed = false;
-  }
   if (c) {
-    /* 这单是从储值里扣的：单删了，钱要退回余额，不然客人的钱凭空少了 */
-    if (o.pay === '储值扣款') c.balance = Math.round(((Number(c.balance)||0) + Number(o.amount||0)) * 100) / 100;
     c.visits = Math.max(0, (c.visits||0) - 1);
-    c.totalSpent = Math.max(0, Math.round(((c.totalSpent||0) - Number(o.amount||0)) * 100) / 100);   /* 手改过档案的客人，删单别把累计扣成负数 */
+    c.totalSpent = Math.round(((c.totalSpent||0) - Number(o.amount||0)) * 100) / 100;
     if (c.lastVisit === o.date) {
       const prev = db.orders.filter(x => x.cid === c.id && x.id !== oid).sort((a,b) => b.date.localeCompare(a.date))[0];
       c.lastVisit = prev ? prev.date : '';
@@ -3435,18 +2763,8 @@ function delOrder(oid){
     }
   }
   db.orders.splice(idx, 1);
-  db.cards = Array.isArray(db.cards) ? db.cards : [];
-  /* 删掉的是「用次卡开的那单」：扣掉的那一次要还回卡里，不然客人白丢一次 */
-  let cardGive = '';
-  db.cards.forEach(k => {
-    if (!k || !Array.isArray(k.hist)) return;
-    const hi = k.hist.findIndex(e => e && e.oid === oid);
-    if (hi < 0) return;
-    k.hist.splice(hi, 1);
-    k.left = Math.min(Number(k.total) || 0, (Number(k.left) || 0) + 1);
-    cardGive = k.id;
-  });
   /* 删掉的是「买三次卡」的那单：卡还没用过就一起撤掉，用过了就留着并标一句 */
+  db.cards = Array.isArray(db.cards) ? db.cards : [];
   db.cards = db.cards.filter(k => {
     if (!k || k.orderId !== oid) return true;
     if ((k.hist || []).length) { k.note = '卖卡的那单已删'; return true; }
@@ -3454,12 +2772,10 @@ function delOrder(oid){
   });
   /* 不真丢：先扔进「刚删掉的单」，7 天内随时能救回来 */
   db.trash = trashLive();
-  db.trash.unshift({ o: JSON.parse(JSON.stringify(o)), at: Date.now(), who: (c && c.name) || o.name || '', cardId: cardGive });
+  db.trash.unshift({ o: JSON.parse(JSON.stringify(o)), at: Date.now(), who: (c && c.name) || o.name || '' });
   if (db.trash.length > TRASH_MAX) db.trash.length = TRASH_MAX;
   saveDB(); closeModal(); render();
-  toast('删了 ¥' + money(o.amount) + (o.pay === '储值扣款' ? ' · 已退回储值' : '')
-    + (o.refCredit ? ' · ' + (o.refCredit.cname || '介绍人') + ' 那一功撤了' : '')
-    + (cardGive ? ' · 这次用的卡已还 1 次' : '') + ' · 7 天内能救回来');
+  toast('删了 ¥' + money(o.amount) + ' · 7 天内能救回来');
 }
 function undoDelOrder(at){
   db.trash = trashLive();
@@ -3469,12 +2785,6 @@ function undoDelOrder(at){
   db.trash.splice(i, 1);
   const dup = db.orders.some(x => x.id === o.id);
   if (!dup) db.orders.push(o);
-  /* 救回来的单算过介绍人一功：那一功也一起补回来 */
-  if (!dup && o.refCredit && o.refCredit.cid) {
-    refCreditAdd(o.refCredit.cid, o.refCredit.amount);
-    const cc = db.customers.find(x => x.id === o.cid);
-    if (cc) cc.refUsed = true;
-  }
   /* 救回来的是买卡的那单：卡也一起补回来 */
   db.cards = Array.isArray(db.cards) ? db.cards : [];
   if (!db.cards.some(k => k && k.orderId === o.id)) {
@@ -3485,15 +2795,8 @@ function undoDelOrder(at){
         price: Number(it.p) || 0, soldAt: o.date, orderId: o.id, hist: [] });
     });
   }
-  /* 救回来的是「用次卡开的那单」：再扣回那一次；连点救回来不会多扣 */
-  const giveBack = (t.cardId && (db.cards || []).find(k => k && k.id === t.cardId)) || null;
-  if (giveBack && !(giveBack.hist || []).some(e => e && e.oid === o.id) && (Number(giveBack.left) || 0) > 0) {
-    giveBack.left = Math.max(0, (Number(giveBack.left) || 0) - 1);
-    giveBack.hist = (giveBack.hist || []).concat([{ d: o.date, oid: o.id }]);
-  }
   const c = db.customers.find(x => x.id === o.cid);
   if (c && !dup) {
-    if (o.pay === '储值扣款') c.balance = Math.round(((Number(c.balance)||0) - Number(o.amount||0)) * 100) / 100;
     c.visits = (Number(c.visits)||0) + 1;
     c.totalSpent = Math.round(((Number(c.totalSpent)||0) + Number(o.amount||0)) * 100) / 100;
     if (o.date) {
@@ -3682,10 +2985,7 @@ function viewTrain(){
   const t = TODAY(), m = t.slice(0,7);
   const ss = db.students || [];
   const leads = db.leads || [];
-  /* 卡上挂着「在读」的都算在读：最后一天上满、还没点结业的那位也算，
-     不然明明人还没结业，首页却写「在读 0 人」，看着像人不见了 */
-  const reading = ss.filter(s => s.status === '在读').length;
-  const waitGrad = ss.filter(s => s.status === '在读' && stuDay(s) >= stuTotal(s)).length;
+  const reading = ss.filter(s => s.status === '在读' && stuDay(s) < stuTotal(s)).length;
   const mNew = ss.filter(s => (s.start || '').slice(0,7) === m && s.status !== '退学' && s.status !== '待开课').length;
   const pending = ss.filter(s => s.status === '待开课').length;
   const mFee = trainMonth(m).net;
@@ -3781,7 +3081,7 @@ function viewTrain(){
 
   return `
   <div class="grid3">
-    <div class="stat"><div class="v pink">${reading}</div><div class="k">在读学员</div>${waitGrad ? `<div style="font-size:10.5px;color:#b5566f;margin-top:3px">${waitGrad} 位上满待结业</div>` : ''}</div>
+    <div class="stat"><div class="v pink">${reading}</div><div class="k">在读学员</div></div>
     <div class="stat"><div class="v">${mNew}</div><div class="k">本月新招</div></div>
     <div class="stat"><div class="v green">${money(mFee)}</div><div class="k">本月培训收款</div></div>
   </div>
@@ -3845,8 +3145,6 @@ function viewTrain(){
       </div>`).join('')}
     </div>` : ''}
   </div>
-
-  ${dupStuHTML()}
 
   <div class="h2">学员 <span class="more">${ss.length} 人${pending ? ' · 待开课 ' + pending : ''}</span></div>
   <div class="card">${stuRows}</div>
@@ -4121,13 +3419,13 @@ function openConvert(id){
   const l = db.leads.find(x => x.id === id);
   if (!l) return;
   if (l.studentId) { toast('她已经是学员了'); return; }
-  const dup = (db.students||[]).find(x => samePhone(x.phone, l.phone));
+  const dup = (db.students||[]).find(x => l.phone && x.phone && x.phone === l.phone);
   const tc = Math.max(0, Number(l.trialFee) || 0);
   $('#modal').innerHTML = `
   <div class="modal" onclick="if(event.target===this)closeModal()">
     <div class="sheet">
       <div class="hd"><div style="font-size:17px;font-weight:600">转成学员</div><div class="x" onclick="closeModal()">✕</div></div>
-      ${dup ? `<div style="padding:10px 12px;background:#fff5f5;border:1px solid #f6dada;border-radius:11px;font-size:12px;color:#a04b45;margin-bottom:10px">手机号跟学员「${esc(dup.name)}」一样，可能是同一个人${dup.status === '退学' ? '（她之前退过学）' : dup.status === '待开课' ? '（她已交定金、还没开课）' : dup.status === '结业' ? '（她已经结业了）' : ''}，先确认一下。</div>` : ''}
+      ${dup ? `<div style="padding:10px 12px;background:#fff5f5;border:1px solid #f6dada;border-radius:11px;font-size:12px;color:#a04b45;margin-bottom:10px">手机号跟学员「${esc(dup.name)}」一样，可能是同一个人，先确认一下。</div>` : ''}
       <div class="row">
         <div><label class="lb">姓名</label><input class="inp" id="cv_name" value="${esc(l.name||'')}"></div>
         <div><label class="lb">手机</label><input class="inp" id="cv_phone" type="tel" value="${esc(l.phone||'')}"></div>
@@ -5190,7 +4488,7 @@ function importApptText(t){
     toast('这条已经排过了（' + no + '）'); return;
   }
   let c = null;
-  if (phone) c = phoneMatches(phone)[0];   /* 空格、横杠、+86 都算同一个号，别把老客拆成两档 */
+  if (phone) c = db.customers.find(x => x.phone === phone);
   if (!c) c = db.customers.find(x => x.name === name);
   if (!c) {
     c = { id: uid(), name, phone, shape:'', color:'', source:'', pref:'', note:'',
@@ -5246,9 +4544,9 @@ function importLeadText(t){
   if (!name) name = (t.match(/(?:姓名|称呼)[:：]\s*([^\n\r，,。]{1,10})/) || [])[1] || '';
   const raw = String(t).replace(/\s+/g, ' ').trim();
   if (!name) { toast('没认出称呼，点「+ 意向」手动记一下'); return; }
-  const dup = (db.leads || []).find(l => (phone && samePhone(l.phone, phone)) || l.name === name);
+  const dup = (db.leads || []).find(l => (phone && l.phone === phone) || l.name === name);
   if (dup) { toast(name + ' 已经在名单里了（现在：' + (dup.stage || '咨询') + '），到培训页看一眼就行'); return; }
-  if (phone && (db.students || []).some(s => samePhone(s.phone, phone))) { toast(name + ' 已经是学员了，不用再记意向'); return; }
+  if (phone && (db.students || []).some(s => s.phone === phone)) { toast(name + ' 已经是学员了，不用再记意向'); return; }
   const course = /强化/.test(t) ? '基础强化班' : (/速成/.test(t) ? '速成班' : '全科班');
   let source = '其他';
   if (/小红书/.test(t)) source = '小红书';
@@ -5275,7 +4573,7 @@ function clearStale(){
   if (!confirm('把 ' + stale.length + ' 单 7 天前的预约标为「未到店」？\n记录会留着，只是不再挂在首页。')) return;
   stale.forEach(a => {
     a.status = '未到店';
-    const c = db.customers.find(x => x.id === a.cid) || db.customers.find(x => samePhone(x.phone, a.phone));
+    const c = db.customers.find(x => x.id === a.cid) || db.customers.find(x => x.phone && x.phone === a.phone);
     if (c) c.noshow = (c.noshow || 0) + 1;
   });
   saveDB(); render();
@@ -5285,7 +4583,7 @@ function markNoShow(id){
   const a = db.appointments.find(x => x.id === id);
   if (!a) return;
   a.status = '未到店';
-  const c = db.customers.find(x => x.id === a.cid) || db.customers.find(x => samePhone(x.phone, a.phone));
+  const c = db.customers.find(x => x.id === a.cid) || db.customers.find(x => x.phone && x.phone === a.phone);
   if (c) c.noshow = (c.noshow || 0) + 1;
   saveDB(); render();
   toast(a.name + ' 记了一次爽约' + (c && c.noshow >= 2 ? '，已经 ' + c.noshow + ' 次，下次收 50 定金' : ''));
@@ -5560,13 +4858,8 @@ function viewReport(){
   const profit = gross - fixed;
   const pay = {};
   mOrders.forEach(o => { pay[o.pay||'其他'] = (pay[o.pay||'其他']||0) + Number(o.amount||0); });
-  /* 用次卡做的那几单收的是 0 元：钱在买卡那个月就算过了，这里再列一行「次卡扣 ¥0」只是碍眼 */
-  const payKs = Object.keys(pay).filter(k => Number(pay[k]) !== 0);
-  const payRows = payKs.length ? payKs.map(k =>
-    `<div class="kv"><span class="k">${esc(k)}</span><b>¥${money(pay[k])}</b></div>`).join('')
-    : (mOrders.length
-        ? '<div class="hint">本月做的都是卡里已经收过钱的活，没收新钱。买卡那笔钱算在买卡那个月的流水里。</div>'
-        : '<div class="empty">本月还没有订单</div>');
+  const payRows = Object.keys(pay).length ? Object.entries(pay).map(([k,v]) =>
+    `<div class="kv"><span class="k">${esc(k)}</span><b>¥${money(v)}</b></div>`).join('') : '<div class="empty">本月还没有订单</div>';
 
   const srcMap = {};
   mOrders.forEach(o => {
@@ -5583,23 +4876,23 @@ function viewReport(){
 
   const itemMap = {};
   mOrders.forEach(o => (o.items || []).forEach(it => {
-    if (!itemMap[it.n]) itemMap[it.n] = { c:0, rev:0, cardN:0 };
+    if (!itemMap[it.n]) itemMap[it.n] = { c:0, rev:0 };
     itemMap[it.n].c++;
-    /* 用卡做的那一项，钱在买卡那个月已经收过了；这里再加一遍原价，就等于把同一笔钱算两回 */
-    if (o.cardUsed && cardCovers(cardOfOrder(o), it.n)) itemMap[it.n].cardN++;
-    else itemMap[it.n].rev += Number(it.p || 0);
+    itemMap[it.n].rev += Number(it.p || 0);
   }));
   const itemRows = Object.keys(itemMap).length
-    ? Object.entries(itemMap).sort((a,b) => (b[1].rev - a[1].rev) || (b[1].c - a[1].c))
-        .map(([k,v]) => `<div class="kv"><span class="k">${esc(k)} · ${v.c}次${v.cardN ? ` <span style="color:var(--muted);font-weight:400">（含用卡 ${v.cardN} 次）</span>` : ''}</span><b>${v.rev ? '¥' + money(v.rev) : (v.cardN ? '卡付' : '¥0')}</b></div>`).join('')
-        + (Object.keys(itemMap).some(k => itemMap[k].cardN) ? '<div class="hint">「卡付」是客人的次卡顶掉的，钱在买卡那个月已经算过，不重复计入流水。</div>' : '')
+    ? Object.entries(itemMap).sort((a,b) => b[1].rev - a[1].rev)
+        .map(([k,v]) => `<div class="kv"><span class="k">${esc(k)} · ${v.c}次</span><b>¥${money(v.rev)}</b></div>`).join('')
     : '<div class="empty">本月还没有项目数据</div>';
 
-  const mRec = (db.recharges || []).filter(r => r.date.slice(0,7) === m);
-  const mRecSum = Math.round(mRec.reduce((s,r) => s + Number(r.amount||0), 0) * 100) / 100;/* 同月又充又退（先退后充、充了再退）只报净额会把两边抹掉：分开报，再给净额 */const mRecIn = Math.round(mRec.filter(r => Number(r.amount) > 0).reduce((s,r) => s + Number(r.amount||0), 0) * 100) / 100;const mRecOut = Math.round(-mRec.filter(r => Number(r.amount) < 0).reduce((s,r) => s + Number(r.amount||0), 0) * 100) / 100;
-  const mRecPeople = new Set(mRec.filter(r => Number(r.amount) > 0).map(r => r.cid)).size;
-  const mRecBackPeople = new Set(mRec.filter(r => Number(r.amount) < 0).map(r => r.cid)).size;
-  const mRecGift = Math.round(mRec.reduce((s,r) => s + (Number(r.bonusOut)||0), 0) * 100) / 100;
+  const allRec = (db.recharges || []).filter(r => (r.date||'').slice(0,7) === m);
+  const mRec = allRec.filter(r => Number(r.amount||0) > 0);
+  const mRecSum = mRec.reduce((s,r) => s + Number(r.amount||0), 0);
+  const mRecPeople = new Set(mRec.map(r => r.cid)).size;
+  /* 退卡：退的是她以前充的钱，不能拿去冲当月充值，得单独摆一行 */
+  const mRefCardList = allRec.filter(r => r.type === '退卡' || Number(r.amount||0) < 0);
+  const mRefCardSum = mRefCardList.reduce((s,r) => s + Math.abs(Number(r.amount||0)), 0);
+  const mRefCardPeople = new Set(mRefCardList.map(r => r.cid)).size;
 
   const balTotal = db.customers.reduce((s,c)=>s + (Number(c.balance)||0), 0);
   const due = dueList().length;
@@ -5684,21 +4977,6 @@ function viewReport(){
   const rcCame = refCL.reduce((n,x) => n + x.came, 0);
   const rcSpent = refCL.reduce((n,x) => n + x.spent, 0);
   const rcDeals = refCL.reduce((n,x) => n + x.deals, 0);
-
-  /* 介绍人对账：每个人名下的功，逐笔对应到单子上 */
-  const refLedG = refLedgerAll();
-  const refLedBad = refLedG.filter(x => !x.ok);
-  const refLedHTML = refLedG.length
-    ? refLedG.map(x => {
-        const items = x.items.slice(0, 4).map(i => (i.d ? i.d.slice(5) + ' ' : '') + (i.who || '（无名字）') + ' ¥' + money(i.amt)).join(' · ');
-        return `<div class="kv"><span class="k">${esc(x.name)} <span style="color:var(--muted);font-weight:400">· ${x.n} 功${x.last ? ' · 最近 ' + esc(x.last.slice(5)) : ''}</span></span><b>¥${money(x.sum)}</b></div>`
-          + `<div class="hint" style="margin:-6px 0 10px">${esc(items)}${x.items.length > 4 ? ' 等 ' + x.items.length + ' 笔' : ''}</div>`
-          + (x.ok ? '' : `<div class="hint" style="color:var(--amber);margin:-4px 0 10px">档案上写着 ${x.deals} 功、¥${money(x.money)}，跟单子对不上</div>`);
-      }).join('')
-      + (refLedBad.length
-        ? `<div class="hint" style="color:var(--amber)">有 ${refLedBad.length} 个人的档案跟单子对不上 —— 单子才是账，按单子改回来最稳。<button class="btn mini" style="margin:8px 0 0" onclick="refLedgerFix()">按单子重算</button></div>`
-        : '<div class="hint">每个人都有出处，档案和单子一致。改单换人、删单、救回来都会自动跟着走，不用手记。</div>')
-    : '<div class="empty">还没有人拿过「记一功」</div><div class="hint">老客带来的人第一次来、走了首单减20，那一下就给她记一功，这里会写出是哪一单、哪天、多少钱。</div>';
 
   const srcLRows = Object.keys(srcL).length
     ? Object.entries(srcL).sort((a,b) => (b[1].ok - a[1].ok) || (b[1].n - a[1].n))
@@ -5801,16 +5079,8 @@ function viewReport(){
     <div class="kv"><span class="k">当前进度</span><b style="color:${rev>=need?'var(--green)':'var(--amber)'}">${need?Math.round(rev/need*100):0}%</b></div>
     <div class="kv"><span class="k">5万目标还差</span><b>¥${money(Math.max(0,50000-rev))}</b></div>
     <div class="kv"><span class="k">储值余额合计（你的负债）</span><b>¥${money(balTotal)}</b></div>
-    ${mRecIn > 0 ? `<div class="kv"><span class="k">本月充卡（${mRecPeople}人，预收款）</span><b style="color:var(--green)">¥${money(mRecIn)}</b></div>` : ''}
-    ${mRecOut > 0 ? `<div class="kv"><span class="k">本月退卡（${mRecBackPeople}人退）</span><b style="color:#c4707f">-¥${money(mRecOut)}</b></div>` : ''}
-    ${(mRecIn > 0 && mRecOut > 0)
-      ? `<div class="kv"><span class="k">这个月充退相抵，预收${mRecSum < 0 ? '净减' : '净增'}</span><b style="color:${mRecSum < 0 ? '#c4707f' : 'var(--green)'}">${mRecSum < 0 ? '-' : ''}¥${money(Math.abs(mRecSum))}</b></div>`
-      : ''}
-    ${mRecOut > 0 && mRecGift > 0
-      ? (mRecGift >= mRecOut - 0.005
-        ? `<div class="hint">本月退出去的 ¥${money(mRecOut)} 全是当初充值时送的——她没为这笔钱付过现金，退出去就是店里贴的。</div>`
-        : `<div class="hint">这退出去的 ¥${money(mRecOut)} 里有 ¥${money(mRecGift)} 是当初充值时送的——她没为这笔钱付过现金，退出去就是店里贴的。</div>`)
-      : ''}
+    <div class="kv"><span class="k">本月新充卡（${mRecPeople}人，预收款）</span><b style="color:var(--green)">¥${money(mRecSum)}</b></div>
+    ${mRefCardSum ? `<div class="kv"><span class="k">本月退卡（${mRefCardPeople}人，退的是以前充的钱）</span><b style="color:#c4707f">-¥${money(mRefCardSum)}</b></div>` : ''}
     <div class="kv"><span class="k">本月美甲师提成（按流水 ${Math.round((Number(db.settings.commission)||0)*100)}%）</span><b>¥${money(rev*(Number(db.settings.commission)||0))}</b></div>
     <div class="kv"><span class="k">该催的客人</span><b>${due} 人</b></div>
   </div>
@@ -5857,11 +5127,6 @@ function viewReport(){
       ? refCL.map(x => `<div class="kv"><span class="k">${esc(x.name)} <span style="color:var(--muted);font-weight:400">· 带来 ${x.n} 人${x.mNew ? '（本月 ' + x.mNew + '）' : ''}</span></span><b>到店 ${x.came}${x.deals ? ' · 减20成交 ' + x.deals : ''}${x.spent ? ' <span style="color:var(--green);font-weight:400">¥' + money(x.spent) + '</span>' : ''}</b></div>`).join('')
         + '<div class="hint">累计带来 ' + rcN + ' 人、到店 ' + rcCame + ' 人' + (rcDeals ? '（其中 ' + rcDeals + ' 人走了首单减20）' : '') + '、消费 ¥' + money(rcSpent) + '。老客带来的人，价目不用从头解释一遍就成交 —— 做完一双手顺口说一句带朋友来，比投广告便宜得多。</div>'
       : '<div class="empty">还没有老客带人来过</div><div class="hint">客人档案里点「记一个」，填个名字（手机可空）。她真到店开过单，这里就把谁带来的、花了多少算给你。</div>'}
-  </div>
-
-  <div class="h2">介绍人对账 <span class="more">一功跟着单子走，单子说了算</span></div>
-  <div class="card">
-    ${refLedHTML}
   </div>
 
   <div class="h2">谁做的单 · 提成明细</div>
@@ -6248,20 +5513,11 @@ function mergeDB(inObj){
   return { ord: ordAdded, cus: cusAdded, ap: apAdded, tr: trAdded, ordSkip, cusSkip, ordDrop };
 }
 /* 合并后按订单和充值把客户的次数、金额、余额重算一遍，避免两边数不一致 */
-/* 日期是不是真的一天：2026-02-30、2026-13-05 这种「格式对、日子不存在」的也得抓出来，
-   不然它既进不了当月报表，又不像坏日期，钱就凭空没了。 */
-function isRealDate(s){
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s==null?'':s));
-  if (!m) return false;
-  const y = +m[1], mo = +m[2], d = +m[3];
-  if (y < 2015 || y > 2100 || mo < 1 || mo > 12 || d < 1) return false;
-  return d <= new Date(y, mo, 0).getDate();
-}
 /* 账本自检：跑久了会不会「客户那边写着 8 次，单子只有 7 张」这种对不上。
    只报告 + 能安全重算的一键重算，绝不猜着改金额。 */
 function ledgerCalc(){
   const agg = {};
-  const get = id => agg[id] || (agg[id] = { visits:0, spent:0, first:'', last:'', bal:0, rc:0, rcSeen:false });
+  const get = id => agg[id] || (agg[id] = { visits:0, spent:0, first:'', last:'', bal:0, rc:0 });
   const bad = [];
   const orderIds = {}, dupIds = [];
   const cids = {};
@@ -6272,12 +5528,10 @@ function ledgerCalc(){
     if (o.id) { if (orderIds[o.id]) { if (dupIds.indexOf(o.id) < 0) dupIds.push(o.id); } else orderIds[o.id] = 1; }
     if (!o.cid || !cids[o.cid]) bad.push({ k:'orphan', o:o });
     if (!isFinite(amt) || amt < 0) bad.push({ k:'amount', o:o });
-    /* 收了 0 元又没用卡：多半是收款时金额没填，报表会当成这单没收过钱 */
-    if (isFinite(amt) && amt === 0 && !o.cardUsed && o.pay !== '次卡扣') bad.push({ k:'zero', o:o });
-    if (!isRealDate(date)) bad.push({ k:'date', o:o });
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) bad.push({ k:'date', o:o });
     const a = get(o.cid);
     a.visits++; a.spent += isFinite(amt) ? amt : 0;
-    if (isRealDate(date)) {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(date)) {
       if (!a.first || date < a.first) a.first = date;
       if (!a.last || date > a.last) a.last = date;
     }
@@ -6286,7 +5540,7 @@ function ledgerCalc(){
   (db.recharges||[]).forEach(r => {
     const a = get(r.cid);
     const amt = Number(r.amount)||0, bon = Number(r.bonus)||0;
-    a.bal += amt + bon; a.rc += amt; a.rcSeen = true;
+    a.bal += amt + bon; a.rc += amt;
   });
   const cyc = Number(db.settings && db.settings.cycleDays) || 35;
   const drift = [];
@@ -6297,7 +5551,7 @@ function ledgerCalc(){
     if ((Number(c.visits)||0) !== a.visits) items.push('次数 ' + (Number(c.visits)||0) + '→' + a.visits);
     if (Math.abs((Number(c.totalSpent)||0) - a.spent) > 0.01) items.push('累计 ¥' + money(Number(c.totalSpent)||0) + '→¥' + money(a.spent));
     if (a.last && c.lastVisit !== a.last) items.push('最近到店 ' + (c.lastVisit||'空') + '→' + a.last);
-    if (a.rcSeen && Math.abs((Number(c.balance)||0) - a.bal) > 0.01) items.push('余额 ¥' + money(Number(c.balance)||0) + '→¥' + money(a.bal));
+    if (a.rc > 0 && Math.abs((Number(c.balance)||0) - a.bal) > 0.01) items.push('余额 ¥' + money(Number(c.balance)||0) + '→¥' + money(a.bal));
     if (!a.rc && (Number(c.balance)||0) < -0.01) items.push('余额是负的 ¥' + money(Number(c.balance)||0));
     if (items.length) drift.push({ c:c, a:a, items:items });
   });
@@ -6323,11 +5577,7 @@ function ledgerCheck(){
   const dt = r.bad.filter(x => x.k==='date');
   if (dt.length) out.push({ k:'date', n:dt.length, lv:'bad',
     t:dt.length + ' 张单日期不对',
-    d:'日期空着、格式坏了，或者日子根本不存在（比如 2 月 30 日、13 月 5 日）。这些单进不了当月报表，钱在流水里凭空少了。去客户页点开她那单，把日期改成真实的一天。' });
-  const zr = r.bad.filter(x => x.k==='zero');
-  if (zr.length) out.push({ k:'zero', n:zr.length, lv:'warn',
-    t:zr.length + ' 张单收了 0 元、又没用卡',
-    d:'多半是收款那一下金额没填就点了确认。这些单占了客流，钱却是 0，客单价被拉低。去客户页点开她那单，把实收金额补上。' });
+    d:'日期格式坏了（空着或不是 2026-01-01 这种），这些单进不了当月报表，等于凭空少钱。' });
   return out;
 }
 function ledgerFixDrift(){
@@ -6340,7 +5590,7 @@ function ledgerFixDrift(){
     c.totalSpent = Math.round(a.spent*100)/100;
     if (a.first) c.firstVisit = a.first;
     if (a.last) { c.lastVisit = a.last; c.nextDue = addDays(a.last, cyc); }
-    if (a.rcSeen) { c.balance = Math.round(a.bal*100)/100; c.rechargeTotal = Math.max(0, Math.round(a.rc*100)/100); }
+    if (a.rc > 0) { c.balance = Math.round(a.bal*100)/100; c.rechargeTotal = Math.round(a.rc*100)/100; }
     n++;
   });
   saveDB(); render();
@@ -6366,7 +5616,7 @@ function ledgerFixDup(){
   toast('清掉 ' + moved + ' 张重复单，进「刚删掉的单」了');
 }
 function ledgerBar(){
-  const r0 = ledgerCalc(), iss = ledgerCheck();
+  const iss = ledgerCheck();
   const nCus = (db.customers||[]).length, nOrd = (db.orders||[]).length;
   if (!iss.length) {
     return `<div class="card" style="background:#f3f8f3;border:1px solid #d8e8d8">
@@ -6381,10 +5631,8 @@ function ledgerBar(){
     ${iss.map(x => `<div style="margin-top:9px;padding-top:9px;border-top:1px dashed #f0e0c6">
       <div style="font-size:12px;font-weight:700;color:${x.lv==='bad'?'#b3254a':'#8a6a2a'}">${x.t}</div>
       <div style="font-size:11.5px;line-height:1.8;color:#8a7350;margin-top:2px">${x.d}</div>
-      ${x.k==='drift' ? `<div style="font-size:11px;line-height:1.85;color:#9a8a70;margin-top:4px">${r0.drift.slice(0,4).map(d => esc(d.c.name) + '：' + d.items.join('，')).join('<br>')}${r0.drift.length>4?'<br>还有 '+(r0.drift.length-4)+' 位…':''}</div>` : ''}
-      ${x.k==='amount' ? `<div style="font-size:11px;line-height:1.85;color:#9a8a70;margin-top:4px">${r0.bad.filter(b=>b.k==='amount').slice(0,4).map(b => esc(b.o.name||'没写名字') + ' · ' + esc(String(b.o.date||'没日期')) + ' · 「' + esc(String(b.o.amount)) + '」').join('<br>')}</div>` : ''}
-      ${x.k==='date' ? `<div style="font-size:11px;line-height:1.85;color:#9a8a70;margin-top:4px">${r0.bad.filter(b=>b.k==='date').slice(0,4).map(b => esc(b.o.name||'没写名字') + ' · 「' + esc(String(b.o.date==null?'空':b.o.date)) + '」 · ¥' + money(Number(b.o.amount)||0)).join('<br>')}${r0.bad.filter(b=>b.k==='date').length>4?'<br>还有 '+(r0.bad.filter(b=>b.k==='date').length-4)+' 张…':''}</div>` : ''}
-      ${x.k==='zero' ? `<div style="font-size:11px;line-height:1.85;color:#9a8a70;margin-top:4px">${r0.bad.filter(b=>b.k==='zero').slice(0,4).map(b => esc(b.o.name||'没写名字') + ' · ' + esc(String(b.o.date||'没日期')) + ' · ' + esc((b.o.items||[]).map(i=>i.n).join('、')||'没选项目')).join('<br>')}${r0.bad.filter(b=>b.k==='zero').length>4?'<br>还有 '+(r0.bad.filter(b=>b.k==='zero').length-4)+' 张…':''}</div>` : ''}
+      ${x.k==='drift' ? `<div style="font-size:11px;line-height:1.85;color:#9a8a70;margin-top:4px">${ledgerCalc().drift.slice(0,4).map(d => esc(d.c.name) + '：' + d.items.join('，')).join('<br>')}${ledgerCalc().drift.length>4?'<br>还有 '+(ledgerCalc().drift.length-4)+' 位…':''}</div>` : ''}
+      ${x.k==='amount' ? `<div style="font-size:11px;line-height:1.85;color:#9a8a70;margin-top:4px">${ledgerCalc().bad.filter(b=>b.k==='amount').slice(0,4).map(b => esc(b.o.name||'没写名字') + ' · ' + esc(String(b.o.date||'没日期')) + ' · 「' + esc(String(b.o.amount)) + '」').join('<br>')}</div>` : ''}
     </div>`).join('')}
     <div class="row" style="margin-top:11px">
       ${iss.some(x=>x.k==='drift') ? `<button class="btn mini" style="flex:1;margin:0" onclick="ledgerFixDrift()">按单子重算</button>` : ''}
@@ -6395,7 +5643,7 @@ function ledgerBar(){
 }
 function recomputeCust(){
   const agg = {};
-  const get = id => agg[id] || (agg[id] = { visits:0, spent:0, first:'', last:'', bal:0, rc:0, rcSeen:false });
+  const get = id => agg[id] || (agg[id] = { visits:0, spent:0, first:'', last:'', bal:0, rc:0 });
   (db.orders||[]).forEach(o => {
     const a = get(o.cid);
     a.visits++; a.spent += Number(o.amount) || 0;
@@ -6408,7 +5656,7 @@ function recomputeCust(){
   (db.recharges||[]).forEach(r => {
     const a = get(r.cid);
     a.bal += (Number(r.amount)||0) + (Number(r.bonus)||0);
-    a.rc += Number(r.amount) || 0; a.rcSeen = true;
+    a.rc += Number(r.amount) || 0;
   });
   const cyc = Number(db.settings.cycleDays) || 35;
   (db.customers||[]).forEach(c => {
@@ -6418,63 +5666,11 @@ function recomputeCust(){
     c.totalSpent = Math.max(Number(c.totalSpent)||0, Math.round(a.spent*100)/100);
     if (a.first && !c.firstVisit) c.firstVisit = a.first;
     if (a.last) { c.lastVisit = a.last; c.nextDue = addDays(a.last, cyc); }
-    if (a.rcSeen) c.balance = Math.round(a.bal*100)/100;
-    if (a.rcSeen) c.rechargeTotal = Math.max(0, Math.round(a.rc*100)/100);
+    if (a.rc > 0) c.balance = Math.round(a.bal*100)/100;
+    if (a.rc > 0) c.rechargeTotal = Math.round(a.rc*100)/100;
   });
 }
-/* 从备份恢复之前，先把「这台手机现在这份」留一份。
-   老板娘最容易犯的错：备份是三天前的，她今天已经记了两单，一恢复这两单就没了。
-   留底不替她做决定，只是让她 7 天内能点一下撤回。 */
-const PRE_RESTORE_KEY = 'yeda_pre_restore_v1', PRE_RESTORE_DAYS = 7;
-function preRestoreSave(){
-  try {
-    const cur = (db && (db.orders || []).length + (db.customers || []).length) ? db : null;
-    if (!cur) return false;
-    const pack = JSON.stringify({ at: Date.now(), day: TODAY(), db: JSON.stringify(db) });
-    localStorage.setItem(PRE_RESTORE_KEY, pack);
-    return true;
-  } catch(e){ return false; }
-}
-function preRestoreGet(){
-  let o = null;
-  try { o = JSON.parse(localStorage.getItem(PRE_RESTORE_KEY) || ''); } catch(e){ return null; }
-  if (!o || !o.db || !o.at) return null;
-  if (diffDays(String(o.day || ''), TODAY()) > PRE_RESTORE_DAYS) return null;
-  return o;
-}
-function preRestoreDrop(){ try { localStorage.removeItem(PRE_RESTORE_KEY); } catch(e){} }
-function preRestoreHTML(){
-  const o = preRestoreGet();
-  if (!o) return '';
-  let od = null; try { od = JSON.parse(o.db); } catch(e){ return ''; }
-  const no = (od.orders || []).length, nc = (od.customers || []).length;
-  return `<div class="card" style="background:#fffdf6;border:1px solid #f0e2c2;padding:12px 13px">
-    <div style="font-size:12px;font-weight:700;color:#9a6a1e">刚才从备份恢复过，现在是备份里的账</div>
-    <div style="font-size:11.5px;line-height:1.75;color:#8a6f38;margin-top:3px">恢复之前这台有 ${no} 单、${nc} 位客人，我先替你留了一份（${esc(String(o.day || '').slice(5))} 那天留的，${PRE_RESTORE_DAYS} 天内都能退回）。要是恢复错了，点撤回就回来。</div>
-    <div style="display:flex;gap:8px;margin-top:9px">
-      <button class="btn mini" style="margin:0" onclick="undoRestore()">撤回，用回原来那份</button>
-      <button class="btn ghost mini" style="margin:0" onclick="preRestoreDrop(); render(); toast('那份留底清掉了')">不用了，清掉</button>
-    </div>
-  </div>`;
-}
-function undoRestore(){
-  const o = preRestoreGet();
-  if (!o) { toast('那份留底已经过期了，找不到了'); render(); return; }
-  let od = null; try { od = JSON.parse(o.db); } catch(e){ od = null; }
-  if (!od || !od.customers) { toast('留底读不出来'); return; }
-  if (!confirm('撤回这次的恢复？\n\n会退回成 ' + String(o.day || '').slice(5) + ' 那份账（' + (od.orders||[]).length + ' 单、' + (od.customers||[]).length + ' 位客人）。\n现在屏幕上这些（备份里的）会换掉。')) return;
-  const base = defaultDB();
-  db = Object.assign(base, od);
-  db.settings = Object.assign(base.settings, od.settings || {});
-  ['customers','orders','appointments','recharges','students','leads','cards','trash','custHist'].forEach(k => { db[k] = Array.isArray(od[k]) ? od[k] : []; });
-  db.postLog = od.postLog || {};
-  DB_BROKEN = false;
-  preRestoreDrop();
-  saveDB(); render();
-  toast('撤回来了：' + db.orders.length + ' 单、' + db.customers.length + ' 位客人');
-}
 function applyObj(obj, mode){
-  const hadPre = preRestoreSave();
   if (mode === 'over') {
     const base = defaultDB();
     db = Object.assign(base, obj);
@@ -6488,7 +5684,7 @@ function applyObj(obj, mode){
     db.cards = Array.isArray(obj.cards) ? obj.cards : [];
     DB_BROKEN = false;
     saveDB(); render();
-    toast('已覆盖：' + db.customers.length + ' 个客户、' + db.orders.length + ' 单' + (hadPre ? '；恢复前那份留底了，首页能撤回' : ''));
+    toast('已覆盖：' + db.customers.length + ' 个客户、' + db.orders.length + ' 单');
     return;
   }
   const r = mergeDB(obj);
@@ -6498,7 +5694,6 @@ function applyObj(obj, mode){
   if (r.ordSkip) extra += '；' + r.ordSkip + ' 单你删过，没合回来（报表里能救）';
   if (r.cusSkip) extra += '；' + r.cusSkip + ' 位客户你删过，没合回来';
   if (r.ordDrop) extra += '；' + r.ordDrop + ' 单是另一台删掉的，这里也跟着删了（7 天内还能救）';
-  if (hadPre) preRestoreDrop();   /* 合并不会丢东西，用不上留底 */
   toast('合并好了：多出 ' + r.ord + ' 单、' + r.cus + ' 个客户' + extra);
 }
 function download(name, content, type){
@@ -6643,8 +5838,7 @@ function askSyncMode(mergeCb, overCb){
     <div class="sheet">
       <div class="sheetBar"></div>
       <div class="sheetTitle">这份备份怎么放进来</div>
-      <div class="hint">这台手机现在也有 ${(db.orders||[]).length} 单、${(db.customers||[]).length} 位客人。选「合并」两边都留着；选「覆盖」这台的会被备份整个替掉。</div>
-      <div class="hint" style="color:#8a6118">选「覆盖」之前，我会先替你把这台现在这份留一份，7 天内首页能点撤回，不怕点错。开着云端同步的话，云端上的单下次也会合回来，丢不了。</div>
+      <div class="hint">这台手机现在也有单。选「合并」两边都留着；选「覆盖」这台的会被备份整个替掉（这台上新开的单会不见）。</div>
       <button class="btn" style="margin-top:12px" onclick="__doSync('merge')">合并进来（不丢单）</button>
       <button class="btn ghost" style="margin-top:8px;font-size:12.5px;color:#8a6118" onclick="__doSync('over')">覆盖这台</button>
       <button class="btn ghost" style="margin-top:8px" onclick="closeModal()">取消</button>
@@ -7253,7 +6447,7 @@ function inboxTake(rec){
                        db.customers.find(x => (x.name + String(x.phone || '').slice(-4)) === refN)) : null;
   if (rec.kind === 'lead'){
     db.leads = db.leads || [];
-    if (db.leads.some(l => (phone && samePhone(l.phone, phone)) || l.name === name)) return 'dup';
+    if (db.leads.some(l => (phone && l.phone === phone) || l.name === name)) return 'dup';
     db.leads.push({ id: uid(), name, phone, course: rec.course || '全科班', stage:'咨询',
       source: refC ? '老客介绍' : '扫码自己问的',
       note: (refC ? refC.name + ' 带来的朋友' : '') + (rec.when ? (refC ? ' ｜ ' : '') + '想 ' + rec.when + ' 开始' : ''),
@@ -7264,8 +6458,8 @@ function inboxTake(rec){
   const date = String(rec.date || ''), time = String(rec.time || '').slice(0, 5);
   if (!/^\d{4}-\d\d-\d\d$/.test(date) || !time) return 'bad';
   if (rec.no && db.appointments.some(a => a.no === rec.no)) return 'dup';
-  if (phone && db.appointments.some(a => a.date === date && a.time === time && samePhone(a.phone, phone))) return 'dup';
-  let c = phone ? db.customers.find(x => samePhone(x.phone, phone)) : null;
+  if (phone && db.appointments.some(a => a.date === date && a.time === time && a.phone === phone)) return 'dup';
+  let c = phone ? db.customers.find(x => x.phone === phone) : null;
   if (!c) c = db.customers.find(x => x.name === name);
   if (!c){
     c = { id: uid(), name, phone, shape:'', color:'', source: refC ? '老客介绍' : '扫码自约',
