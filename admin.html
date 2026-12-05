@@ -3135,11 +3135,15 @@ function delOrder(oid){
   const idx = db.orders.findIndex(x => x.id === oid);
   if (idx < 0) { toast('找不到这单'); return; }
   const o = db.orders[idx];
-  if (!confirm('删掉这一单？\n' + (o.date||'') + ' ' + (o.name||'') + ' ¥' + money(o.amount) + '\n删了报表跟着变。删错了，7 天内在「报表 → 刚删掉的单」里点一下就能救回来。')) return;
+  if (!confirm('删掉这一单？\n' + (o.date||'') + ' ' + (o.name||'') + ' ¥' + money(o.amount) + '\n删了报表跟着变。'
+      + (o.pay === '储值扣款' ? '这单是从储值里扣的，删了 ¥' + money(o.amount) + ' 会退回她的余额。\n' : '')
+      + '删错了，7 天内在「报表 → 刚删掉的单」里点一下就能救回来。')) return;
   const c = db.customers.find(x => x.id === o.cid);
   if (c) {
+    /* 这单是从储值里扣的：单删了，钱要退回余额，不然客人的钱凭空少了 */
+    if (o.pay === '储值扣款') c.balance = Math.round(((Number(c.balance)||0) + Number(o.amount||0)) * 100) / 100;
     c.visits = Math.max(0, (c.visits||0) - 1);
-    c.totalSpent = Math.round(((c.totalSpent||0) - Number(o.amount||0)) * 100) / 100;
+    c.totalSpent = Math.max(0, Math.round(((c.totalSpent||0) - Number(o.amount||0)) * 100) / 100);   /* 手改过档案的客人，删单别把累计扣成负数 */
     if (c.lastVisit === o.date) {
       const prev = db.orders.filter(x => x.cid === c.id && x.id !== oid).sort((a,b) => b.date.localeCompare(a.date))[0];
       c.lastVisit = prev ? prev.date : '';
@@ -3159,7 +3163,7 @@ function delOrder(oid){
   db.trash.unshift({ o: JSON.parse(JSON.stringify(o)), at: Date.now(), who: (c && c.name) || o.name || '' });
   if (db.trash.length > TRASH_MAX) db.trash.length = TRASH_MAX;
   saveDB(); closeModal(); render();
-  toast('删了 ¥' + money(o.amount) + ' · 7 天内能救回来');
+  toast('删了 ¥' + money(o.amount) + (o.pay === '储值扣款' ? ' · 已退回储值' : '') + ' · 7 天内能救回来');
 }
 function undoDelOrder(at){
   db.trash = trashLive();
@@ -3181,6 +3185,7 @@ function undoDelOrder(at){
   }
   const c = db.customers.find(x => x.id === o.cid);
   if (c && !dup) {
+    if (o.pay === '储值扣款') c.balance = Math.round(((Number(c.balance)||0) - Number(o.amount||0)) * 100) / 100;
     c.visits = (Number(c.visits)||0) + 1;
     c.totalSpent = Math.round(((Number(c.totalSpent)||0) + Number(o.amount||0)) * 100) / 100;
     if (o.date) {
