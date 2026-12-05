@@ -491,6 +491,76 @@ function restoreBak(d){
   toast('恢复到 ' + d + '：' + n + ' 单、' + m + ' 个学员、' + c + ' 位客人');
 }
 let db = loadDB();
+/* ===== 恢复备份之前，先把「现在这本」单独留一份 =====
+   场景：她点「覆盖这台」或者「恢复到那天」，点错了、选错了文件，
+   这本立刻被换成旧的。每日留底只记当天第一笔之前的样子，
+   今天下午新开的单在留底里根本没有——覆盖一下就真没了。
+   所以：换之前抓一份完整快照，顶上挂一条红条，点一下就能退回去。
+   存储满了写不下时，降级成只留在这一次打开的内存里，并明说「关页面就没了」。 */
+const PRE_KEY = KEY + '__pre';
+let PRE_MEM = null, PRE_MEM_ONLY = false;
+function preRestorePending(){
+  if (PRE_MEM) return PRE_MEM;
+  try {
+    const raw = localStorage.getItem(PRE_KEY);
+    if (!raw) return null;
+    const o = JSON.parse(raw);
+    return (o && o.db) ? o : null;
+  } catch(e){ return null; }
+}
+function preTrimBak(){
+  try {
+    const list = bakList();
+    if (list.length > 3) localStorage.setItem(BAK_KEY, JSON.stringify(list.slice(-3)));
+  } catch(e){}
+}
+function preSnapshot(mode){
+  let before = null;
+  try { before = JSON.parse(JSON.stringify(db)); } catch(e){ return; }
+  const pack = { at: Date.now(), mode: mode || 'over', db: before,
+    orders: (before.orders||[]).length, customers: (before.customers||[]).length,
+    students: (before.students||[]).length, visits: (before.appointments||[]).length };
+  PRE_MEM = pack; PRE_MEM_ONLY = false;
+  const raw = JSON.stringify(pack);
+  let ok = false;
+  try { localStorage.setItem(PRE_KEY, raw); ok = (localStorage.getItem(PRE_KEY) || '').length === raw.length; } catch(e){ ok = false; }
+  if (!ok) {
+    preTrimBak();
+    try { localStorage.setItem(PRE_KEY, raw); ok = (localStorage.getItem(PRE_KEY) || '').length === raw.length; } catch(e){ ok = false; }
+  }
+  PRE_MEM_ONLY = !ok;
+  return pack;
+}
+function preRestoreBar(){
+  const p = preRestorePending();
+  if (!p) return '';
+  const when = new Date(p.at).toLocaleString('zh-CN');
+  return `<div class="card" style="background:#fff5f7;border:1px solid #f0b6c6">
+    <div style="font-weight:700;font-size:14px;color:#b3254a">刚才把账换成备份里的了</div>
+    <div style="font-size:11.5px;line-height:1.8;color:#8a5566;margin-top:4px">${esc(when)} 换的。换之前这台手机上是 <b>${p.orders}</b> 单、<b>${p.customers}</b> 位客人、<b>${p.students}</b> 个学员。选错了、文件拿错了，点下面就能退回去，不会丢。${PRE_MEM_ONLY ? '<br><b>写不进手机存储，这份只是暂时记着：这次别关页面。</b>' : ''}</div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-top:9px">
+      <button class="btn mini" style="width:100%;margin:0;padding:9px 2px;font-size:11.5px" onclick="undoPreRestore()">退回到换之前</button>
+      <button class="btn mini ghost" style="width:100%;margin:0;padding:9px 2px;font-size:11.5px" onclick="preRestoreDrop()">这次就是要换</button>
+    </div>
+  </div>`;
+}
+function undoPreRestore(){
+  const p = preRestorePending();
+  if (!p) { toast('退回用的底已经不在了'); return; }
+  if (!confirm('退回到换之前？\n那本是 ' + p.orders + ' 单、' + p.customers + ' 位客人。\n现在这本也会另存一份，退错了还能再退回来。')) return;
+  preSnapshot('undo');
+  const keep = PRE_MEM;
+  applyObj(p.db, 'over', 1);
+  PRE_MEM = keep;
+  try { if (!PRE_MEM_ONLY) localStorage.setItem(PRE_KEY, JSON.stringify(keep)); } catch(e){}
+  toast('退回去了：' + p.orders + ' 单');
+  render();
+}
+function preRestoreDrop(){
+  try { localStorage.removeItem(PRE_KEY); } catch(e){}
+  PRE_MEM = null; PRE_MEM_ONLY = false;
+  render(); toast('好，这条就不提了');
+}
 function loadDB(){
   try {
     const raw = localStorage.getItem(KEY);
@@ -895,7 +965,7 @@ function render(){
   $('#topdate').textContent = (() => { const d = new Date(); return (d.getMonth()+1)+'月'+d.getDate()+'日 周'+WK[d.getDay()]; })();
   const view = { today:viewToday, customers:viewCustomers, bill:viewBill, appts:viewAppts, train:viewTrain, report:viewReport }[ui.tab];
   IN_RENDER = true;
-  $('#app').innerHTML = (ui.tab === 'today' ? (corruptBar() + lostBar() + awayBar() + bakNudgeBar() + inboxErrBar() + relayBar() + inboxBar() + notiBar() + pwaHint() + wxBar() + remindBar()) : '') + saveFailBar() + cloudWarnBar() + view();
+  $('#app').innerHTML = (ui.tab === 'today' ? (corruptBar() + lostBar() + awayBar() + bakNudgeBar() + inboxErrBar() + relayBar() + inboxBar() + notiBar() + pwaHint() + wxBar() + remindBar()) : '') + preRestoreBar() + saveFailBar() + cloudWarnBar() + view();
   IN_RENDER = false;
   $$('.nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === ui.tab));
   if (ui.tab === 'bill') updateBillSum();
@@ -5757,7 +5827,8 @@ function recomputeCust(){
     if (a.rc > 0) c.rechargeTotal = Math.round(a.rc*100)/100;
   });
 }
-function applyObj(obj, mode){
+function applyObj(obj, mode, skipPre){
+  if (mode === 'over' && !skipPre) { try { preSnapshot('over'); } catch(e){} }
   if (mode === 'over') {
     const base = defaultDB();
     db = Object.assign(base, obj);
