@@ -1723,7 +1723,9 @@ function openCustomer(id, draft){
   const orders = db.orders.filter(o => o.cid === id).sort((a,b) => b.date.localeCompare(a.date));
   const rechis = (db.recharges || []).filter(r => r.cid === id)
     .sort((a,b) => b.date.localeCompare(a.date))
-    .map(r => `<div class="kv"><span class="k">${esc(r.date)} 充 ${money(r.amount)}${r.bonus ? ' 送 ' + money(r.bonus) : ''}</span><b>+¥${money(Number(r.amount)+Number(r.bonus||0))}</b></div>`)
+    .map(r => (Number(r.amount) < 0 || r.kind === 'refund')
+      ? `<div class="kv"><span class="k">${esc(r.date)} 退回 ${money(Math.abs(Number(r.amount)||0))}${r.note ? ' · ' + esc(r.note) : ''}</span><b style="color:#c4707f">-¥${money(Math.abs(Number(r.amount)||0))}</b></div>`
+      : `<div class="kv"><span class="k">${esc(r.date)} 充 ${money(r.amount)}${r.bonus ? ' 送 ' + money(r.bonus) : ''}</span><b>+¥${money(Number(r.amount)+Number(r.bonus||0))}</b></div>`)
     .join('') || '<div class="empty">还没充过卡</div>';
   const isNew = !draft && !db.customers.some(x => x.id === id);
   const refMine = (db.customers || []).filter(x => x.refBy === id)
@@ -2439,6 +2441,7 @@ function openRecharge(id){
       <label class="lb">备注</label>
       <input class="inp" id="r_note" placeholder="如：微信转账、另送一次手护">
       <button class="btn" style="margin-top:16px" onclick="doRecharge('${id}')">确认收到这笔钱</button>
+      <button class="btn ghost" style="margin-top:10px" onclick="openRefund('${id}')">反过来：卡里的钱要退给她</button>
       <div class="hint">充值是预收款，不算当月营收，别混在一起看。客人消费时开单选“储值扣款”，余额自动减。</div>
     </div>
   </div>`;
@@ -2460,6 +2463,54 @@ function doRecharge(id){
     amount: amt, bonus: bonus, note: ($('#r_note').value || '').trim() });
   saveDB(); closeModal(); render();
   toast('已充卡，余额 ' + money(c.balance));
+}
+
+/* 客人不玩了/充错了：把卡里的钱退回去。余额和「累计充值」同时减，台账才认 */
+function openRefund(id){
+  const c = db.customers.find(x => x.id === id);
+  if (!c) { toast('先把客户档案保存一下'); return; }
+  const bal = Math.round((Number(c.balance)||0) * 100) / 100;
+  if (bal <= 0) { toast('她卡里现在是 ¥0，没有可退的钱'); return; }
+  $('#modal').innerHTML = `
+  <div class="modal" onclick="if(event.target===this)closeModal()">
+    <div class="sheet">
+      <div class="hd">
+        <div style="font-size:17px;font-weight:600">给 ${esc(c.name)} 退卡</div>
+        <div class="x" onclick="closeModal()">✕</div>
+      </div>
+      <div class="kv"><span class="k">卡里现在</span><b>¥${money(bal)}</b></div>
+      <div class="kv"><span class="k">累计充过</span><b>¥${money(c.rechargeTotal||0)}</b></div>
+      <label class="lb">这次退她多少</label>
+      <input class="inp" id="r_refund" type="number" inputmode="decimal" placeholder="${bal}" oninput="rfFill(this.value)">
+      <div class="chips" style="margin-top:10px">
+        <span class="chip" onclick="rfFill(${bal})">全退 ¥${money(bal)}</span>
+      </div>
+      <label class="lb">为什么退 / 怎么退的</label>
+      <input class="inp" id="r_rnote" placeholder="如：微信原路退回、搬走了不来了">
+      <button class="btn" style="margin-top:16px" onclick="doRefund('${id}')">确认退给她</button>
+      <div class="hint">退的钱从卡里扣掉，不算当月营收也不算退单；她以后再来充，等级按充过的重新算。</div>
+    </div>
+  </div>`;
+  setTimeout(function(){ const el = $('#r_refund'); if (el) el.focus(); }, 60);
+}
+function rfFill(v){
+  const el = $('#r_refund'); if (el) { el.value = Math.round((Number(v)||0)*100)/100; }
+}
+function doRefund(id){
+  const c = db.customers.find(x => x.id === id);
+  if (!c) return;
+  const bal = Math.round((Number(c.balance)||0) * 100) / 100;
+  const amt = Math.round((Number($('#r_refund').value) || 0) * 100) / 100;
+  const note = ($('#r_rnote').value || '').trim();
+  if (!(amt > 0)) { toast('填一下退多少'); return; }
+  if (amt > bal + 0.001) { toast('她卡里只有 ¥' + money(bal) + '，退不了这么多'); return; }
+  c.balance = Math.round((bal - amt) * 100) / 100;
+  c.rechargeTotal = Math.max(0, Math.round(((Number(c.rechargeTotal)||0) - amt) * 100) / 100);
+  db.recharges = db.recharges || [];
+  db.recharges.push({ id: uid(), cid: c.id, name: c.name, date: TODAY(), kind: 'refund',
+    amount: -amt, bonus: 0, note: note || '退卡' });
+  saveDB(); closeModal(); render();
+  toast('已退 ' + money(amt) + '，卡里还剩 ' + money(c.balance));
 }
 
 /* ========== 次卡：卖出去几次，来一次扣一次 ========== */
@@ -5281,7 +5332,8 @@ function viewReport(){
 
   const mRec = (db.recharges || []).filter(r => r.date.slice(0,7) === m);
   const mRecSum = mRec.reduce((s,r) => s + Number(r.amount||0), 0);
-  const mRecPeople = new Set(mRec.map(r => r.cid)).size;
+  const mRecPeople = new Set(mRec.filter(r => Number(r.amount) > 0).map(r => r.cid)).size;
+  const mRecBackPeople = new Set(mRec.filter(r => Number(r.amount) < 0).map(r => r.cid)).size;
 
   const balTotal = db.customers.reduce((s,c)=>s + (Number(c.balance)||0), 0);
   const due = dueList().length;
@@ -5468,7 +5520,9 @@ function viewReport(){
     <div class="kv"><span class="k">当前进度</span><b style="color:${rev>=need?'var(--green)':'var(--amber)'}">${need?Math.round(rev/need*100):0}%</b></div>
     <div class="kv"><span class="k">5万目标还差</span><b>¥${money(Math.max(0,50000-rev))}</b></div>
     <div class="kv"><span class="k">储值余额合计（你的负债）</span><b>¥${money(balTotal)}</b></div>
-    <div class="kv"><span class="k">本月新充卡（${mRecPeople}人，预收款）</span><b style="color:var(--green)">¥${money(mRecSum)}</b></div>
+    ${mRecSum < 0
+      ? `<div class="kv"><span class="k">本月退卡（${mRecBackPeople}人退，净退）</span><b style="color:#c4707f">-¥${money(Math.abs(mRecSum))}</b></div>`
+      : `<div class="kv"><span class="k">本月新充卡（${mRecPeople}人，预收款）</span><b style="color:var(--green)">¥${money(mRecSum)}</b></div>`}
     <div class="kv"><span class="k">本月美甲师提成（按流水 ${Math.round((Number(db.settings.commission)||0)*100)}%）</span><b>¥${money(rev*(Number(db.settings.commission)||0))}</b></div>
     <div class="kv"><span class="k">该催的客人</span><b>${due} 人</b></div>
   </div>
@@ -5914,7 +5968,7 @@ function isRealDate(s){
    只报告 + 能安全重算的一键重算，绝不猜着改金额。 */
 function ledgerCalc(){
   const agg = {};
-  const get = id => agg[id] || (agg[id] = { visits:0, spent:0, first:'', last:'', bal:0, rc:0 });
+  const get = id => agg[id] || (agg[id] = { visits:0, spent:0, first:'', last:'', bal:0, rc:0, rcSeen:false });
   const bad = [];
   const orderIds = {}, dupIds = [];
   const cids = {};
@@ -5939,7 +5993,7 @@ function ledgerCalc(){
   (db.recharges||[]).forEach(r => {
     const a = get(r.cid);
     const amt = Number(r.amount)||0, bon = Number(r.bonus)||0;
-    a.bal += amt + bon; a.rc += amt;
+    a.bal += amt + bon; a.rc += amt; a.rcSeen = true;
   });
   const cyc = Number(db.settings && db.settings.cycleDays) || 35;
   const drift = [];
@@ -5950,7 +6004,7 @@ function ledgerCalc(){
     if ((Number(c.visits)||0) !== a.visits) items.push('次数 ' + (Number(c.visits)||0) + '→' + a.visits);
     if (Math.abs((Number(c.totalSpent)||0) - a.spent) > 0.01) items.push('累计 ¥' + money(Number(c.totalSpent)||0) + '→¥' + money(a.spent));
     if (a.last && c.lastVisit !== a.last) items.push('最近到店 ' + (c.lastVisit||'空') + '→' + a.last);
-    if (a.rc > 0 && Math.abs((Number(c.balance)||0) - a.bal) > 0.01) items.push('余额 ¥' + money(Number(c.balance)||0) + '→¥' + money(a.bal));
+    if (a.rcSeen && Math.abs((Number(c.balance)||0) - a.bal) > 0.01) items.push('余额 ¥' + money(Number(c.balance)||0) + '→¥' + money(a.bal));
     if (!a.rc && (Number(c.balance)||0) < -0.01) items.push('余额是负的 ¥' + money(Number(c.balance)||0));
     if (items.length) drift.push({ c:c, a:a, items:items });
   });
@@ -5993,7 +6047,7 @@ function ledgerFixDrift(){
     c.totalSpent = Math.round(a.spent*100)/100;
     if (a.first) c.firstVisit = a.first;
     if (a.last) { c.lastVisit = a.last; c.nextDue = addDays(a.last, cyc); }
-    if (a.rc > 0) { c.balance = Math.round(a.bal*100)/100; c.rechargeTotal = Math.round(a.rc*100)/100; }
+    if (a.rcSeen) { c.balance = Math.round(a.bal*100)/100; c.rechargeTotal = Math.max(0, Math.round(a.rc*100)/100); }
     n++;
   });
   saveDB(); render();
@@ -6048,7 +6102,7 @@ function ledgerBar(){
 }
 function recomputeCust(){
   const agg = {};
-  const get = id => agg[id] || (agg[id] = { visits:0, spent:0, first:'', last:'', bal:0, rc:0 });
+  const get = id => agg[id] || (agg[id] = { visits:0, spent:0, first:'', last:'', bal:0, rc:0, rcSeen:false });
   (db.orders||[]).forEach(o => {
     const a = get(o.cid);
     a.visits++; a.spent += Number(o.amount) || 0;
@@ -6061,7 +6115,7 @@ function recomputeCust(){
   (db.recharges||[]).forEach(r => {
     const a = get(r.cid);
     a.bal += (Number(r.amount)||0) + (Number(r.bonus)||0);
-    a.rc += Number(r.amount) || 0;
+    a.rc += Number(r.amount) || 0; a.rcSeen = true;
   });
   const cyc = Number(db.settings.cycleDays) || 35;
   (db.customers||[]).forEach(c => {
@@ -6071,8 +6125,8 @@ function recomputeCust(){
     c.totalSpent = Math.max(Number(c.totalSpent)||0, Math.round(a.spent*100)/100);
     if (a.first && !c.firstVisit) c.firstVisit = a.first;
     if (a.last) { c.lastVisit = a.last; c.nextDue = addDays(a.last, cyc); }
-    if (a.rc > 0) c.balance = Math.round(a.bal*100)/100;
-    if (a.rc > 0) c.rechargeTotal = Math.round(a.rc*100)/100;
+    if (a.rcSeen) c.balance = Math.round(a.bal*100)/100;
+    if (a.rcSeen) c.rechargeTotal = Math.max(0, Math.round(a.rc*100)/100);
   });
 }
 function applyObj(obj, mode){
