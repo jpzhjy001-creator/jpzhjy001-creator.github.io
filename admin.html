@@ -3049,13 +3049,11 @@ function submitBill(){
   c.nextDue = addDays(t, Number(db.settings.cycleDays)||35);
 
   if (b.coupon) c.firstCouponUsed = true;
+  let refCredit = null;
   if (b.refBonus && c.refBy && !c.refUsed) {
     c.refUsed = true;
-    const who = db.customers.find(x => x.id === c.refBy);
-    if (who){
-      who.refDeals = (Number(who.refDeals) || 0) + 1;
-      who.refMoney = Math.round(((Number(who.refMoney) || 0) + amount) * 100) / 100;
-    }
+    const who = refCreditAdd(c.refBy, amount);
+    if (who) refCredit = { cid: who.id, cname: who.name, amount: Number(amount) || 0 };
   }
   if (b.card) c.lastCard = b.card;
   const oid = uid();
@@ -3066,6 +3064,7 @@ function submitBill(){
     cardUsed: useCard ? (useCard.name || '次卡') : '',
     cardId: useCard ? useCard.id : '',
     staff: b.staff || staffList()[0] || '老板娘', card: b.card || '',
+    refCredit: refCredit,
     at: Date.now()
   });
   /* 卖出去的次卡要记几次，不然下次来谁知道她还能做几次 */
@@ -3100,6 +3099,21 @@ function submitBill(){
 }
 
 /* 开错了能改、能删 */
+/* 介绍人那笔「记一功」以前只在收钱那一下记在介绍人档案上，单子上一丝痕迹都没有：
+   单子改给别人、删了重开，那一功都不会退，介绍人白赚一个；反过来真正那个人也没记上。 */
+function refCreditAdd(cid, amount){
+  const w = db.customers.find(x => x.id === cid);
+  if (!w) return null;
+  w.refDeals = (Number(w.refDeals) || 0) + 1;
+  w.refMoney = Math.round(((Number(w.refMoney) || 0) + Number(amount || 0)) * 100) / 100;
+  return w;
+}
+function refCreditSub(cid, amount){
+  const w = db.customers.find(x => x.id === cid);
+  if (!w) return;
+  w.refDeals = Math.max(0, (Number(w.refDeals) || 0) - 1);
+  w.refMoney = Math.max(0, Math.round(((Number(w.refMoney) || 0) - Number(amount || 0)) * 100) / 100);
+}
 function orderLastDateOf(cid){
   let m = '';
   (db.orders||[]).forEach(o => { if (o && o.cid === cid && o.date && o.date > m) m = o.date; });
@@ -3214,6 +3228,13 @@ function saveOrder(oid){
     if (newPay === '储值扣款' && (Number(nc.balance)||0) < amt) {
       toast('她卡里只剩 ' + money(nc.balance) + '，这单要扣 ' + money(amt)); return;
     }
+    let refBack = '';
+    if (o.refCredit && o.refCredit.cid) {
+      refCreditSub(o.refCredit.cid, o.refCredit.amount);
+      if (c && c.refUsed) c.refUsed = false;
+      refBack = '；' + (o.refCredit.cname || '介绍人') + ' 那一功撤回了';
+      o.refCredit = null;
+    }
     if (c) {
       if (oldPay === '储值扣款') c.balance = Math.round(((Number(c.balance)||0) + old) * 100) / 100;
       c.totalSpent = Math.max(0, Math.round(((Number(c.totalSpent)||0) - old) * 100) / 100);
@@ -3230,12 +3251,22 @@ function saveOrder(oid){
       c.nextDue = ld ? addDays(ld, Number(db.settings.cycleDays)||35) : '';
     }
     if (newPay === '储值扣款') nc.balance = Math.round(((Number(nc.balance)||0) - amt) * 100) / 100;
+    /* 她要是真被人带来的新客，这一功就记到她的介绍人头上 */
+    let refNew = '';
+    if (nc.refBy && !nc.refUsed && !(Number(nc.visits) || 0)) {
+      const rw = refCreditAdd(nc.refBy, amt);
+      if (rw) {
+        nc.refUsed = true;
+        o.refCredit = { cid: rw.id, cname: rw.name, amount: amt };
+        refNew = '；' + rw.name + ' 名下也记上一功';
+      }
+    }
     nc.totalSpent = Math.round(((Number(nc.totalSpent)||0) + amt) * 100) / 100;
     nc.visits = (Number(nc.visits)||0) + 1;
     if (!nc.firstVisit) nc.firstVisit = d;
     if (!nc.lastVisit || d > nc.lastVisit) { nc.lastVisit = d; nc.nextDue = addDays(d, Number(db.settings.cycleDays)||35); }
     saveDB(); closeModal(); render();
-    toast('这一单改到 ' + nc.name + ' 名下了，' + money(amt));
+    toast('这一单改到 ' + nc.name + ' 名下了，' + money(amt) + refBack + refNew);
     return;
   }
   /* 改金额、改收钱方式：储值扣款这头的钱要跟着动。以前这里一动不动，
@@ -3251,6 +3282,15 @@ function saveOrder(oid){
   o.date = d; o.amount = amt;
   o.pay = newPay;
   if (!isCardOrder) o.items = newItems;
+  /* 这单算过介绍人一功：金额改了，那笔「花了多少」也要跟着改，不然报表里挂个旧数 */
+  if (o.refCredit && o.refCredit.cid) {
+    const w = db.customers.find(x => x.id === o.refCredit.cid);
+    if (w) {
+      const delta = Math.round((amt - Number(o.refCredit.amount || 0)) * 100) / 100;
+      if (delta) w.refMoney = Math.max(0, Math.round(((Number(w.refMoney) || 0) + delta) * 100) / 100);
+    }
+    o.refCredit.amount = amt;
+  }
   o.note = ($('#o_note')||{}).value || '';
   if (c) {
     if (amt !== old) c.totalSpent = Math.round(((c.totalSpent||0) - old + amt) * 100) / 100;
@@ -3335,6 +3375,11 @@ function delOrder(oid){
       + (o.cardUsed ? '这单用了「' + o.cardUsed + '」，删了会还她 1 次。\n' : '')
       + '删错了，7 天内在「报表 → 刚删掉的单」里点一下就能救回来。')) return;
   const c = db.customers.find(x => x.id === o.cid);
+  /* 这单给介绍人记过一功：单删了，那一功也要撤回，不然介绍人白赚一个 */
+  if (o.refCredit && o.refCredit.cid) {
+    refCreditSub(o.refCredit.cid, o.refCredit.amount);
+    if (c && c.refUsed) c.refUsed = false;
+  }
   if (c) {
     /* 这单是从储值里扣的：单删了，钱要退回余额，不然客人的钱凭空少了 */
     if (o.pay === '储值扣款') c.balance = Math.round(((Number(c.balance)||0) + Number(o.amount||0)) * 100) / 100;
@@ -3370,6 +3415,7 @@ function delOrder(oid){
   if (db.trash.length > TRASH_MAX) db.trash.length = TRASH_MAX;
   saveDB(); closeModal(); render();
   toast('删了 ¥' + money(o.amount) + (o.pay === '储值扣款' ? ' · 已退回储值' : '')
+    + (o.refCredit ? ' · ' + (o.refCredit.cname || '介绍人') + ' 那一功撤了' : '')
     + (cardGive ? ' · 这次用的卡已还 1 次' : '') + ' · 7 天内能救回来');
 }
 function undoDelOrder(at){
@@ -3380,6 +3426,12 @@ function undoDelOrder(at){
   db.trash.splice(i, 1);
   const dup = db.orders.some(x => x.id === o.id);
   if (!dup) db.orders.push(o);
+  /* 救回来的单算过介绍人一功：那一功也一起补回来 */
+  if (!dup && o.refCredit && o.refCredit.cid) {
+    refCreditAdd(o.refCredit.cid, o.refCredit.amount);
+    const cc = db.customers.find(x => x.id === o.cid);
+    if (cc) cc.refUsed = true;
+  }
   /* 救回来的是买卡的那单：卡也一起补回来 */
   db.cards = Array.isArray(db.cards) ? db.cards : [];
   if (!db.cards.some(k => k && k.orderId === o.id)) {
