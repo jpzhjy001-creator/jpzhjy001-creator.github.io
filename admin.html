@@ -3135,8 +3135,20 @@ function saveOrder(oid){
   const c = db.customers.find(x => x.id === o.cid);
   const old = Number(o.amount) || 0;
   const oldDate = o.date;
+  const oldPay = o.pay || '';
+  const newPay = ($('#o_pay')||{}).value || o.pay;
+  /* 改金额、改收钱方式：储值扣款这头的钱要跟着动。以前这里一动不动，
+     把 500 改成 300 她卡里还是白少 200；把微信改成储值扣款等于白做一单。 */
+  const wasBal = oldPay === '储值扣款' ? old : 0;
+  const nowBal = newPay === '储值扣款' ? amt : 0;
+  const balDelta = Math.round((wasBal - nowBal) * 100) / 100;
+  if (c && balDelta) {
+    const nb = Math.round(((Number(c.balance) || 0) + balDelta) * 100) / 100;
+    if (nb < -0.004) { toast('卡里只剩 ' + money(c.balance) + '，这单要扣 ' + money(nowBal)); return; }
+    c.balance = Math.max(0, nb);
+  }
   o.date = d; o.amount = amt;
-  o.pay = ($('#o_pay')||{}).value || o.pay;
+  o.pay = newPay;
   o.note = ($('#o_note')||{}).value || '';
   if (c) {
     if (amt !== old) c.totalSpent = Math.round(((c.totalSpent||0) - old + amt) * 100) / 100;
@@ -3145,7 +3157,8 @@ function saveOrder(oid){
       c.nextDue = addDays(d, Number(db.settings.cycleDays)||35);
     }
   }
-  saveDB(); closeModal(); render(); toast('改好了，' + money(amt));
+  saveDB(); closeModal(); render();
+  toast('改好了，' + money(amt) + (balDelta > 0 ? '；退回卡里 ' + money(balDelta) : (balDelta < 0 ? '；从卡里扣了 ' + money(-balDelta) : '')));
 }
 
 const CUST_HIST_DAYS = 7, CUST_HIST_MAX = 30;
