@@ -2824,6 +2824,46 @@ function custOrderDates(cid){
   return { first, last };
 }
 
+/* 改了单子，跟着这单卖出去的次卡也要对齐：日期跟单子走，卡项删了/加了，卡也删/加 */
+/* 改完单子，把次卡那边发生的事说清楚 */
+function cardFixWord(f){
+  if (!f) return "";
+  const bits = [];
+  if (f.moved) bits.push("这张卡「哪天买的」跟着改了");
+  if (f.dropped) bits.push("撤掉 " + f.dropped + " 张没用过的卡");
+  if (f.added) bits.push("补上 " + f.added + " 张新卡");
+  if (f.kept) bits.push("用过的卡留着没删");
+  return bits.length ? "；次卡那边：" + bits.join("，") : "";
+}
+function syncCardsForOrder(o, items){
+  db.cards = Array.isArray(db.cards) ? db.cards : [];
+  const res = { moved: 0, dropped: 0, added: 0, kept: 0 };
+  const wanted = [];
+  (items || []).forEach(it => { const r = cardRuleFor(it.n); if (r) wanted.push({ r: r, p: Number(it.p) || 0 }); });
+  const mine = db.cards.filter(x => x && x.orderId === o.id);
+  const used = [];
+  mine.forEach(x => {
+    const at = wanted.findIndex(w => used.indexOf(w) < 0 && w.r.name === x.name);
+    if (at >= 0) {
+      const w = wanted[at]; used.push(w);
+      if (String(x.soldAt || "") !== String(o.date || "")) { x.soldAt = o.date; res.moved++; }
+      x.price = w.p;
+      return;
+    }
+    /* 这单已经不卖这张卡了：没用过就撤掉；用过了不能凭空消失 */
+    if ((x.hist || []).length || Number(x.left) < Number(x.total)) { x.note = "卖卡的那单已改"; res.kept++; return; }
+    x.__drop = 1; res.dropped++;
+  });
+  if (res.dropped) db.cards = db.cards.filter(x => !(x && x.__drop));
+  wanted.forEach(w => {
+    if (used.indexOf(w) >= 0) return;
+    db.cards.push({ id: uid(), cid: o.cid, name: w.r.name, total: w.r.total, left: w.r.total,
+      price: w.p, soldAt: o.date, orderId: o.id, hist: [] });
+    res.added++;
+  });
+  return res;
+}
+
 function saveOrder(oid){
   const o = db.orders.find(x => x.id === oid);
   if (!o) { toast('找不到这单'); return; }
@@ -2839,6 +2879,7 @@ function saveOrder(oid){
   const newStaff = (($('#o_staff')||{}).value || '').trim();
   o.date = d; o.amount = amt;
   o.items = items;
+  const cardFix = syncCardsForOrder(o, items);
   o.pay = ($('#o_pay')||{}).value || o.pay;
   if (newStaff) o.staff = newStaff;
   o.note = ($('#o_note')||{}).value || '';
@@ -2860,7 +2901,8 @@ function saveOrder(oid){
   saveDB(); closeModal(); render();
   const gap = Math.round((amt - sum) * 100) / 100;
   toast('改好了，' + money(amt) + (gap < 0 ? '（让价 ' + money(-gap) + '）' : (gap > 0 ? '（明细只记了 ' + money(sum) + '）' : ''))
-    + (newStaff && oldStaff && newStaff !== oldStaff ? '，从 ' + oldStaff + ' 挪到 ' + newStaff + ' 名下' : ''));
+    + (newStaff && oldStaff && newStaff !== oldStaff ? '，从 ' + oldStaff + ' 挪到 ' + newStaff + ' 名下' : '')
++ cardFixWord(cardFix));
 }
 
 const CUST_HIST_DAYS = 7, CUST_HIST_MAX = 30;
