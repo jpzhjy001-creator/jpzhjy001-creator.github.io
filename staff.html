@@ -6,10 +6,10 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="theme-color" content="#e89bb4">
-<title>野田美甲 · 美甲师版</title>
-<link rel="manifest" href="manifest-staff.webmanifest">
-<link rel="apple-touch-icon" href="icon-180.png">
-<meta name="apple-mobile-web-app-title" content="美甲师">
+<title>野田美甲 · 美甲师版</title>
+<link rel="manifest" href="manifest-staff.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-title" content="美甲师">
 <meta name="mobile-web-app-capable" content="yes">
 <style>
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -915,401 +915,6 @@ function updateMeter(){
 }
 
 /* ========== 今日 ========== */
-function viewToday(){
-  const t = TODAY(), m = t.slice(0,7);
-  const todays = db.orders.filter(o => o.date === t);
-  const rev = todays.reduce((s,o)=>s + Number(o.amount||0), 0);
-  const people = new Set(todays.map(o => o.cid || ('n:' + o.name))).size;
-  const mRev = monthRev(m);
-  const mOrders = db.orders.filter(o => o.date.slice(0,7) === m);
-  const mPeople = new Set(mOrders.map(o => o.cid || ('n:' + o.name))).size;
-  const avg = mPeople ? mRev / mPeople : 0;
-  const profit = mRev * (Number(db.settings.grossRate)||0.88) - (Number(db.settings.fixedCost)||0);
-  const need = Math.ceil((Number(db.settings.fixedCost)||0) / (Number(db.settings.grossRate)||0.88));
-  const goal = 50000;
-  const pct = Math.max(0, Math.min(100, Math.round(mRev / goal * 100)));
-  const gap = Math.max(0, goal - mRev);
-  const nowD = new Date();
-  const daysInMonth = new Date(nowD.getFullYear(), nowD.getMonth()+1, 0).getDate();
-  const daysLeft = Math.max(1, daysInMonth - nowD.getDate() + 1);
-  const perDay = Math.ceil(gap / daysLeft);
-  const unitPrice = avg > 0 ? avg : 120;
-  const ordersPerDay = Math.max(1, Math.ceil(perDay / unitPrice));
-  let paceLine;
-  if (daysLeft <= 2 || perDay > unitPrice * 25) {
-    const fullPerDay = Math.ceil(goal / daysInMonth);
-    paceLine = '本月已见底 · 下月按 ' + daysInMonth + ' 天算，每天需 <b style="color:#b5566f">¥' + money(fullPerDay) + '</b> · 约 <b style="color:#b5566f">' + Math.ceil(fullPerDay / unitPrice) + '</b> 单';
-  } else {
-    paceLine = '剩 <b style="color:#b5566f">' + daysLeft + '</b> 天 · 每天需 <b style="color:#b5566f">¥' + money(perDay) + '</b> · 约 <b style="color:#b5566f">' + ordersPerDay + '</b> 单';
-  }
-  const payToday = {};
-  todays.forEach(o => { const k = o.pay || '其他'; payToday[k] = (payToday[k]||0) + Number(o.amount||0); });
-  const payTodayStr = Object.keys(payToday).length
-    ? Object.entries(payToday).map(([k,v]) => k + ' ¥' + money(v)).join(' · ')
-    : '今天还没收款';
-  const appt = db.appointments.filter(a => a.date === t && a.status !== '已取消')
-    .sort((a,b)=> a.time.localeCompare(b.time));
-  const due = dueList().slice(0, 4);
-  const silent = silentList(4);
-  const overdue = db.appointments.filter(a => a.date < t && a.status === '待服务')
-    .sort((a,b) => (a.date + a.time).localeCompare(b.date + b.time));
-  const refWait = refWaitList();
-  const fitWait = fitWaitList();
-  const tmrKey = addDays(t, 1);
-  const tmrAppts = db.appointments.filter(a => a.date === tmrKey && a.status !== '已取消')
-    .sort((a,b) => String(a.time||'').localeCompare(String(b.time||'')));
-  const tmrLeft = tmrAppts.filter(a => !a.confirmed).length;
-  const lowBal = db.customers.filter(c => Number(c.balance||0) > 0 && Number(c.balance) < 100);
-  const idleCards = cardsIdleOf(30);
-  const dueAllN = dueList().length;
-  const dayIdx = Math.floor((parseD(t) - new Date(2026, 0, 1)) / 86400000);
-  const cityList = CONTENT_TOPICS.filter(x => x.k === '同城');
-  const trainList = CONTENT_TOPICS.filter(x => x.k === '培训');
-  const cityTopic = cityList[((dayIdx % cityList.length) + cityList.length) % cityList.length];
-  const trainTopic = trainList[((dayIdx % trainList.length) + trainList.length) % trainList.length];
-  const postToday = (db.postLog && db.postLog[t]) || {};
-  const _dow = parseD(t).getDay();
-  const trainOk = [0,1,3,5].indexOf(_dow) >= 0;
-  const _hasLog = Object.keys(db.postLog||{}).some(k => { const p = db.postLog[k]; return p && (p.city||p.train); });
-  const streak = _hasLog ? (function(){ let n=0; for(let i=1;i<=30;i++){ const p=(db.postLog||{})[addDays(t,-i)]; if(p&&(p.city||p.train)) break; n++; } return n; })() : 0;
-  const _node = (function(){
-    const d = parseD(t); let best = null;
-    NODES.forEach(x => {
-      let tg = new Date(d.getFullYear(), x.m-1, x.d);
-      let df = Math.round((tg - d) / 86400000);
-      if (df < 0) { tg = new Date(d.getFullYear()+1, x.m-1, x.d); df = Math.round((tg - d) / 86400000); }
-      if (df <= 30 && (!best || df < best.diff)) best = { n:x.n, tip:x.tip, diff:df };
-    });
-    return best;
-  })();
-  const mPostDays = Object.keys(db.postLog || {}).filter(d => d.slice(0,7) === m && (db.postLog[d].city || db.postLog[d].train)).length;
-
-  const mFee2 = trainMonth(m).net;
-  const totalGap = Math.max(0, 50000 - mRev - mFee2);
-  const nailRoom = Math.max(0, 25000 - mRev);
-  const trainGap = Math.max(0, totalGap - nailRoom);
-  const needStu = Math.ceil(trainGap / 3980);
-  const stuPace = needStu ? Math.max(1, Math.floor(daysLeft / needStu)) : 0;
-  const pctNail = Math.max(0, Math.min(100, mRev / 50000 * 100));
-  const pctTrain = Math.max(0, Math.min(100 - pctNail, mFee2 / 50000 * 100));
-  const followLeads = (db.leads || []).filter(l => l.stage !== '成交' && l.stage !== '搁置' && (!l.followDate || l.followDate <= t))
-    .sort((a,b) => String(a.followDate||'').localeCompare(String(b.followDate||''))).slice(0, 3);
-
-  let apptHTML = appt.length ? appt.map(a => `
-    <div class="item">
-      <div class="av" style="background:#f4f0ff;color:#7a63c9">${esc(a.time.slice(0,5))}</div>
-      <div class="mid" style="cursor:pointer" onclick="apptEdit('${a.id}')">
-        <div class="n1">${esc(a.name)} <span style="font-size:12px;color:var(--muted);font-weight:400">${esc(a.service||'')}</span></div>
-        <div class="n2">${a.status === '已完成' ? '✓ 已完成' : '待服务'}${a.moved ? ' · 改过 ' + (Number(a.moved) || 1) + ' 次' : ''}</div>
-      </div>
-      ${a.status === '已完成' ? '<span class="tag ok">已完成</span>'
-        : `<button class="btn mini" style="white-space:nowrap" onclick="billFromAppt('${a.id}')">开单</button><span class="tag warn" onclick="doneAppt('${a.id}')" style="cursor:pointer">点此完成</span>`}
-    </div>`).join('') : '<div class="empty">今天还没有预约</div>';
-
-  let dueHTML = due.length ? due.map(x => `
-    <div class="item">
-      <div class="av">${esc((x.c.name||'?').slice(0,1))}</div>
-      <div class="mid">
-        <div class="n1">${esc(x.c.name)}</div>
-        <div class="n2">上次到店 ${esc(x.c.lastVisit)}</div>
-      </div>
-      <span class="tag ${x.left < 0 ? 'bad' : 'warn'}">${x.left < 0 ? '超' + (-x.left) + '天' : x.left + '天后来'}</span>
-      <button class="btn mini ghost" onclick="copyRemind('${x.c.id}')">催单</button>
-    </div>`).join('') : '<div class="empty">该提醒的客人都提醒过了</div>';
-
-
-  const _ob = onboardSteps();
-  const _obN = _ob.filter(x => x.done).length;
-  return `
-  ${_obN < 5 ? `<div onclick="openOnboard()" style="cursor:pointer;display:flex;align-items:center;gap:10px;background:#fff;border:1px solid #f2dfe6;border-radius:13px;padding:10px 13px;margin-bottom:11px">
-    <span style="font-size:11px;color:#b5566f;font-weight:700">上手 &#160;${_obN}/5</span>
-    <span style="flex:1;font-size:11.5px;color:#8a7680">还没走完，点开看下一步</span>
-    <span style="font-size:11px;color:#c9a2b0">›</span>
-  </div>` : ""}
-  <div class="card" style="padding:18px 17px 16px">
-    <div style="display:flex;align-items:baseline;justify-content:space-between">
-      <span style="font-size:12px;color:#9a8790;letter-spacing:.4px">本月做到 5 万，还差</span>
-      <span style="font-size:11px;color:#bb8a9b">剩 ${daysLeft} 天</span>
-    </div>
-    <div style="font-size:31px;font-weight:700;color:#b5566f;letter-spacing:-1.2px;margin-top:2px;font-variant-numeric:tabular-nums">¥${money(totalGap)}</div>
-    <div style="height:7px;border-radius:7px;background:#f3e8ec;margin:13px 0 10px;display:flex;overflow:hidden">
-      <i style="display:block;height:100%;width:${pctNail}%;background:linear-gradient(90deg,#e8a9bd,#d97a95)"></i>
-      <i style="display:block;height:100%;width:${pctTrain}%;background:linear-gradient(90deg,#a894e8,#7a63c9)"></i>
-    </div>
-    <div style="display:flex;gap:16px;font-size:11.5px;color:#8a7680">
-      <span><b style="color:#b5566f">¥${money(mRev)}</b> 楼下美甲 ${mOrders.length} 单</span>
-      <span><b style="color:#5e4f8a">¥${money(mFee2)}</b> 楼上培训</span>
-      <span>今日进账 ¥${money(rev)}</span>
-    </div>
-    <div style="margin-top:14px;padding-top:12px;border-top:1px dashed #f0dde4;font-size:12.5px;line-height:1.95;color:#5b4a52">
-      ${totalGap <= 0
-        ? `这个月的 5 万已经做到了，接下来每一单都是净赚。<br>楼下 <b>¥${money(mRev)}</b> · 楼上 <b style="color:#5e4f8a">¥${money(mFee2)}</b>，剩下的日子只要别把客人做累、别把价做乱。`
-        : `楼下最多还能挤出 <b>¥${money(nailRoom)}</b>（两工位封顶 2.5 万）<br>
-      剩下 <b style="color:#5e4f8a">¥${money(trainGap)}</b> 只能靠楼上 → 还要招 <b style="color:#5e4f8a;font-size:15px">${needStu}</b> 个学员${needStu ? `（剩 ${daysLeft} 天，每 <b>${stuPace}</b> 天得进一个）` : ''}`}
-    </div>
-    ${needStu ? `<div style="margin-top:11px;padding:10px 12px;background:#faf7ff;border-radius:11px;font-size:11.5px;line-height:1.8;color:#6a5a86">
-      <b>换成每天的动作：</b>${needStu} 个学员 ≈ 要攒 ${needStu * 20} 条私信 ≈ ${daysLeft <= 3 ? '下月起按 30 天算，' : ''}每天 <b>${Math.max(1, Math.ceil(needStu * 20 / (daysLeft <= 3 ? 30 : daysLeft)))}</b> 条私信。<br>
-      发 1 条内容 → 回完每条私信 → 有问的就记进线索。
-    </div>` : ''}
-  </div>
-
-  ${overdue.length ? `
-  <div class="h2">约了没来 ${overdue.length} 单 <span class="more" onclick="go('appts')">去处理 ›</span></div>
-  <div class="card">
-    ${overdue.slice(0,4).map(a => `
-    <div class="item">
-      <div class="av" style="background:#fdeef1;color:#b5566f;font-size:13px">${esc(a.date.slice(8))}</div>
-      <div class="mid" style="cursor:pointer" onclick="apptEdit('${a.id}')">
-        <div class="n1">${esc(a.name)} <span style="font-size:11px;font-weight:400;color:var(--muted)">${esc(a.time)}</span></div>
-        <div class="n2">${esc(a.date.slice(5))} · ${esc(a.service || '没写项目')}${diffDays(a.date,t) > 0 ? ' · <b style="color:#c4707f;font-weight:600">' + diffDays(a.date,t) + ' 天前</b>' : ''}</div>
-      </div>
-      <button class="btn mini" style="white-space:nowrap" onclick="doneAppt('${a.id}')">来了</button>
-      <button class="btn mini ghost" style="color:#c4707f;border-color:#f2dbe0;white-space:nowrap" onclick="markNoShow('${a.id}')">没来</button>
-    </div>`).join('')}
-    ${overdue.length > 4 ? `<div class="hint">还有 ${overdue.length - 4} 单在预约页</div>` : ''}
-    ${overdue.filter(a => diffDays(a.date,t) > 7).length ? `<button class="btn ghost mini" style="width:100%;margin:2px 0 6px;color:#8a7f85" onclick="clearStale()">把 7 天前的 ${overdue.filter(a => diffDays(a.date,t) > 7).length} 单一起标为没来</button>` : ''}
-    <div class="hint">点「没来」会给她记一次爽约。爽约两次以上的，下次约就让她先交 50 定金——这句你直接照说，客人不会翻脸。</div>
-  </div>` : ''}
-
-  ${fitWait.length ? `
-  <div class="h2">客人自己约的 ${fitWait.length} 条，得回她一句</div>
-  <div class="card">
-    ${fitWait.slice(0,4).map(a => `
-    <div class="item" style="display:block">
-      <div style="display:flex;gap:9px;align-items:flex-start">
-        <div class="av" style="background:#fff5e2;color:#a5761c;font-size:13px">${esc((a.name||'?').slice(0,1))}</div>
-        <div style="flex:1;min-width:0">
-          <div class="n1">${esc(a.name)} <span style="font-size:11px;font-weight:400;color:var(--muted)">${esc(String(a.date).slice(5))} ${esc(a.time)} · ${esc(a.service || '没写项目')}</span></div>
-          <div class="n2">${esc(a.fitWhy || '')}${a.fitAltTime ? '，建议挪到 ' + esc(fitWhen(a)) : ''}</div>
-          <div class="n2"><span style="color:#c98a9e;text-decoration:underline" onclick="copyFitAsk('${a.id}')">给她发句话</span></div>
-        </div>
-      </div>
-      <div style="display:flex;gap:7px;margin-top:8px">
-        ${a.fitAltTime ? `<button class="btn mini" style="flex:1" onclick="fitAccept('${a.id}')">挪到 ${esc(fitWhen(a))}</button>` : `<button class="btn mini" style="flex:1" onclick="copyFitAsk('${a.id}')">问她哪天空</button>`}
-        ${a.fit === 'full' ? `<button class="btn mini ghost" style="flex:1" onclick="fitKeep('${a.id}')">就按她写的</button>` : ''}
-      </div>
-    </div>`).join('')}
-    ${fitWait.length > 4 ? `<div class="hint">还有 ${fitWait.length - 4} 条在预约页</div>` : ''}
-    <div class="hint">她在手机上点的，没法当场跟你商量时间。撞上了就按建议挪一句，别让她白跑一趟。</div>
-  </div>` : ''}
-
-  ${refWait.length ? `
-  <div class="h2">她带来的朋友还没来 ${refWait.length} 人</div>
-  <div class="card">
-    ${refWait.slice(0,4).map(x => `
-    <div class="item">
-      <div class="av" style="background:#fdf0f4;color:#b5566f;font-size:13px">${esc((x.c.name||'?').slice(0,1))}</div>
-      <div class="mid">
-        <div class="n1">${esc(x.c.name)}</div>
-        <div class="n2">${esc((x.who && x.who.name) || '老客')} 带来的${x.days != null ? ' · 记了 ' + x.days + ' 天' : ''}</div>
-      </div>
-      <button class="btn mini ghost" style="white-space:nowrap" onclick="copyRefAsk('${x.c.id}')">问一句</button>
-    </div>`).join('')}
-    ${refWait.length > 4 ? `<div class="hint">还有 ${refWait.length - 4} 个在老客档案里</div>` : ''}
-    <div class="hint">别自己去加陌生人。让带她来的那位去问一句，比你说十句都管用。问了两次都没回音，就放着，过节再发一条。</div>
-  </div>` : ''}
-
-  ${idleCards.length ? `
-  <div class="h2">卡买了没来用 ${idleCards.length} 张 <span class="more" onclick="go('report')">看全部次卡 ›</span></div>
-  <div class="card">
-    ${idleCards.slice(0,4).map(o => `
-    <div class="item">
-      <div class="av" style="background:#fdf7e9;color:#8a6118">${esc((o.c.name||'?').slice(0,1))}</div>
-      <div class="mid">
-        <div class="n1">${esc(o.c.name)} <span style="font-size:11px;font-weight:400;color:var(--muted)">还剩 ${Number(o.x.left)} 次</span></div>
-        <div class="n2">${o.never ? '买了还没用过' : '上次用是 ' + esc(String(o.last).slice(5))} · <b style="color:#a5762a;font-weight:600">${o.idle > 300 ? '很久' : o.idle + ' 天没来'}</b></div>
-      </div>
-      <button class="btn mini" style="background:#c99a3e;white-space:nowrap" onclick="copyCardAsk('${o.x.id}')">催她来</button>
-    </div>`).join('')}
-    ${idleCards.length > 4 ? `<div class="hint">还有 ${idleCards.length - 4} 张在报表的次卡名单里</div>` : ''}
-    <div class="hint">这钱早就收了，她不来就是白欠着工时。一句话发过去，多数人只是忘了。</div>
-  </div>` : ''}
-
-  <div class="h2">今天顺手做这三件</div>
-  <div class="card">
-    <div class="item" style="cursor:pointer" onclick="ui.custFilter='due';go('customers')">
-      <div class="av" style="background:#fdf0f4;color:#b5566f">1</div>
-      <div class="mid">
-        <div class="n1">该回访 ${dueAllN} 人</div>
-        <div class="n2">按周期算已经该来了，一条消息就是一单</div>
-      </div>
-      <span class="tag ${dueAllN ? 'warn' : 'ok'}">${dueAllN ? '去联系' : '已清'}</span>
-    </div>
-    <div class="item" style="cursor:pointer" onclick="gotoDay('${tmrKey}')">
-      <div class="av" style="background:#f0f4fd;color:#4a68b5">2</div>
-      <div class="mid">
-        <div class="n1">明天 ${tmrAppts.length} 单预约${tmrLeft ? ' · ' + tmrLeft + ' 单还没确认' : (tmrAppts.length ? ' · 都确认过了' : '')}</div>
-        <div class="n2">今晚确认一遍，明天不白等</div>
-      </div>
-      <span class="tag ${tmrLeft ? 'warn' : 'ok'}">${tmrLeft ? '去确认' : (tmrAppts.length ? '已清' : '暂无')}</span>
-    </div>
-    <div class="item" style="cursor:pointer" onclick="go('customers')">
-      <div class="av" style="background:#eefaf4;color:#3f9e78">3</div>
-      <div class="mid">
-        <div class="n1">储值快用完 ${lowBal.length} 人</div>
-        <div class="n2">余额不到 100，续卡最容易开口</div>
-      </div>
-      <span class="tag ${lowBal.length ? 'warn' : 'ok'}">${lowBal.length ? '去续卡' : '暂无'}</span>
-    </div>
-  </div>
-
-  ${tmrAppts.length ? `
-  <div class="h2">明天谁来 · 一个个确认 <span class="more" onclick="gotoDay('${tmrKey}')">看排班 ›</span></div>
-  <div class="card">
-    ${tmrAppts.filter(a => !a.confirmed && chaseTxt(a)).length ? `<div style="margin-bottom:9px;padding:8px 11px;background:#fdeef1;border:1px solid #f5d3dc;border-radius:10px;font-size:11.5px;line-height:1.7;color:#9d3d55">有 ${tmrAppts.filter(a => !a.confirmed && chaseTxt(a)).length} 单问了 3 小时以上还没回，挑空的时候打个电话</div>` : ''}
-    ${tmrAppts.slice(0, 6).map(a => {
-      const st = a.confirmed ? ['已确认', '#3f7a58', '#eefaf4'] : (a.askedAt ? ['已问 · 等她回', '#8a6118', '#fdf7e9'] : ['待确认', '#b5566f', '#fdf0f4']);
-      return `
-    <div class="item" style="align-items:center">
-      <div class="av" style="background:${st[2]};color:${st[1]}">${esc((a.name||'?').slice(0,1))}</div>
-      <div class="mid">
-        <div class="n1">${esc(a.time || '')} ${esc(a.name)} <span style="font-size:11px;font-weight:400;color:${st[1]}">${st[0]}</span></div>
-        <div class="n2">${esc(a.service || '还没写项目')}${a.moved ? ' · 改过 ' + Number(a.moved) + ' 次' : ''}</div>
-        ${(!a.confirmed && chaseTxt(a)) ? `<div class="n2" style="color:#b5566f;font-weight:600">${chaseTxt(a)}</div>` : ''}
-      </div>
-      ${a.confirmed
-        ? `<button class="btn mini" style="background:#fff;color:#3f7a58;border:1px solid #cfe8db;white-space:nowrap" onclick="apptOk('${a.id}')">撤销</button>`
-        : (a.askedAt
-          ? `<button class="btn mini" style="background:#3f9e78;white-space:nowrap" onclick="apptOk('${a.id}')">记已确认</button>`
-          : `<button class="btn mini" style="background:#b5566f;white-space:nowrap" onclick="copyApptAsk('${a.id}')">发确认</button>`)}
-    </div>`;
-    }).join('')}
-    ${tmrAppts.length > 6 ? `<div class="hint">还有 ${tmrAppts.length - 6} 单，去排班页看</div>` : ''}
-    <div class="hint">点「发确认」会把一句话复制好，到微信粘给她：明天几点、做什么、店在哪。她回「好」就点「记已确认」，谁来谁没回，一眼看得出来。真来不了的，趁今晚还能补上别人的位子。</div>
-  </div>` : ''}
-
-  ${(function(){
-    const plan = freeSlotsAhead(7);
-    if (!plan.length) return '';
-    const total = plan.reduce((s, p) => s + p.free, 0);
-    const t = TODAY();
-    return `
-  <div class="h2">未来 7 天还能接 ${total} 单 · 发出去把人填进来</div>
-  <div class="card">
-    ${plan.slice(0, 4).map(p => {
-      const day = p.d === t ? '今天' : (p.d === addDays(t, 1) ? '明天' : '周' + WK[parseD(p.d).getDay()]);
-      return `<div class="item" style="cursor:pointer" onclick="gotoDay('${p.d}')">
-      <div class="av" style="background:#f2f7f4;color:#4f7d63">${p.free}</div>
-      <div class="mid">
-        <div class="n1">${day} ${p.d.slice(5)} · 还能接 ${p.free} 单</div>
-        <div class="n2">空着：${p.hours.slice(0, 4).map(h => Number(h) + '点').join('、')}${p.hours.length > 4 ? ' 等' : ''}</div>
-      </div>
-      <span class="tag ok">去排</span>
-    </div>`;
-    }).join('')}
-    ${plan.length > 4 ? `<div class="hint">后面还有 ${plan.length - 4} 天有空位，去排班页看。</div>` : ''}
-    <button class="btn mini" style="width:100%;margin-top:4px;background:#4f7d63;color:#fff" onclick="copySlotText()">复制一段空位播报</button>
-    <div class="hint">复制的那段直接发朋友圈、发群里：说清哪天几点还有位，比守着空椅子等强。发之前先看一眼，别把已经排满的钟点写进去。</div>
-  </div>`;
-  })()}
-
-  ${followLeads.length ? `
-  <div class="h2">今天跟这几个 <span class="more" onclick="go('train')">全部线索 ›</span></div>
-  <div class="card">
-    ${followLeads.map(l => `
-    <div class="item">
-      <div class="av" style="background:#f3f0fd;color:#5e4f8a">${esc((l.name||'?').slice(0,1))}</div>
-      <div class="mid">
-        <div class="n1">${esc(l.name)} <span style="font-size:11px;font-weight:400;color:var(--muted)">${esc(l.stage)}</span></div>
-        <div class="n2">${esc(l.course||'')} · 来自${esc(l.source||'未知')}${l.note ? ' · ' + esc(l.note) : ''}</div>
-      </div>
-      <button class="btn mini" style="background:#7a63c9;white-space:nowrap" onclick="copyLead('${l.id}')">发消息</button>
-    </div>`).join('')}
-  </div>` : `
-  <div class="h2">今天跟这几个</div>
-  <div class="card">
-    <div class="empty" style="padding:14px 0 6px">还没记下来的意向客户</div>
-    <button class="btn ghost mini" style="width:100%;margin-bottom:4px" onclick="addLead()">把小红书上问过的人记进来</button>
-  </div>`}
-
-  <div class="h2">今天发什么 <span class="more" onclick="openContent()">全部主题 ›</span></div>
-  <div class="card">
-    ${streak >= 2 ? `<div style="margin-bottom:10px;padding:10px 12px;background:#fdeef1;border:1px solid #f5d3dc;border-radius:11px;font-size:11.5px;line-height:1.8;color:#9d3d55">
-      <b>今天还没发，这是第 ${streak + 1} 天。</b>断更三天以上，前面攒的推荐就白攒了，今天先发一条最省事的。
-    </div>` : ''}
-    ${_node ? `<div style="margin-bottom:10px;padding:10px 12px;background:#fdf7e9;border:1px solid #f4e3c1;border-radius:11px;font-size:11.5px;line-height:1.8;color:#8a6118">
-      <b>${_node.n}</b> ${_node.diff === 0 ? '就是今天' : '还有 ' + _node.diff + ' 天'}。${_node.diff <= 10 ? '现在就该开始提前推，不要等到当天。' : '可以开始想款式了。'} ${esc(_node.tip)}
-    </div>` : ''}
-    ${['city','train'].map(k => {
-      const x = k === 'city' ? cityTopic : trainTopic;
-      const off = k === 'train' && !trainOk;
-      if (off) return `
-    <div class="item" style="padding:10px 0;opacity:.55">
-      <div class="av" style="background:#f4f1f2;color:#b3a6ab">培</div>
-      <div class="mid">
-        <div class="n1" style="font-size:14px">今天培训号休息</div>
-        <div class="n2">培训号一周发 3-4 条就够（一/三/五/日）。天天发会被判营销号，反而没推荐。</div>
-      </div>
-      <span class="tag" style="background:#f4f1f2;color:#9c8f94">跳过</span>
-    </div>`;
-      return `
-    <div class="item" style="cursor:pointer;padding:10px 0" onclick="openScript('${k}')">
-      <div class="av" style="background:${k==='city'?'#fdf0f4':'#f3f0fd'};color:${k==='city'?'#b5566f':'#5e4f8a'}">${k==='city'?'同':'培'}</div>
-      <div class="mid">
-        <div class="n1" style="font-size:14px">${esc(x.t)}</div>
-        <div class="n2">${k==='city'?'同城号 · 每天一条':'培训号 · 今天该发'} · ${esc(x.h)}</div>
-      </div>
-      <span class="tag ${postToday[k] ? 'ok' : 'warn'}" onclick="event.stopPropagation();markPost('${k}')">${postToday[k] ? '已发' : '没发'}</span>
-    </div>`;
-    }).join('')}
-    <div class="hint" style="margin-top:6px">点一条 → 看第一句怎么开口、怎么拍、配什么标签</div>
-    <div style="margin-top:12px;padding-top:10px;border-top:1px dashed #f0dde4">
-      <div style="display:flex;justify-content:space-between;font-size:11.5px;color:#a8969e;margin-bottom:7px">
-        <span>本月节奏</span><span>已发 <b style="color:#3a2a31">${mPostDays}</b> / 目标 20 天</span>
-      </div>
-      <div style="display:flex;flex-wrap:wrap;gap:4px">
-        ${Array.from({length:new Date(parseD(t).getFullYear(), parseD(t).getMonth()+1, 0).getDate()}, (_,i) => {
-          const dk = m + '-' + String(i+1).padStart(2,'0');
-          const p = (db.postLog||{})[dk] || {};
-          const on = p.city || p.train;
-          return '<i style="display:block;width:9px;height:9px;border-radius:3px;background:' + (on ? '#e89bb4' : '#f4e9ed') + (dk===t ? ';box-shadow:0 0 0 1.5px #b5566f' : '') + '"></i>';
-        }).join('')}
-      </div>
-      <div style="margin-top:8px;font-size:11.5px;color:#a8969e">${mPostDays >= 20 ? '这个月节奏很稳，别断' : mPostDays >= 10 ? '还行，再密一点就够 20 天' : '一天一条，别攒着一起发'}</div>
-    </div>
-  </div>
-
-  <div class="h2">私信只回这三句</div>
-  <div class="card">
-    <div style="font-size:12.5px;line-height:1.85;color:#5b4a52;white-space:pre-wrap">${esc(DM_TEXT)}</div>
-    <div class="row" style="margin-top:11px">
-      <button class="btn ghost mini" style="width:100%" onclick="copyText(DM_TEXT)">复制这段话</button>
-    </div>
-    <div class="hint">只发地址、时间、怎么约。不发联系方式、不发链接、不发二维码。想成交就让她先在平台拍个到店体验，钱一付，人一定来。</div>
-  </div>
-
-  <div class="h2">今日预约 <span class="more" onclick="go('appts')">去排班 ›</span></div>
-  <div class="card">${apptHTML}
-    <button class="btn ghost" style="margin-top:9px" onclick="pasteSheet()">客人微信发来预约？粘进来自动排</button>
-  </div>
-
-  <div class="h2">该催的客人 <span class="more" onclick="go('customers')">全部 ›</span></div>
-  <div class="card">${dueHTML}</div>
-
-  ${silent.length ? `
-  <div class="h2">沉下去的老客 · 这 ${silent.length} 位</div>
-  <div class="card">
-    ${silent.map(o => `
-    <div class="item">
-      <div class="av" style="background:#f7f0f3;color:#a4637c">${esc((o.c.name||'?').slice(0,1))}</div>
-      <div class="mid">
-        <div class="n1">${esc(o.c.name)} <span style="font-size:11px;font-weight:400;color:var(--muted)">${o.idle} 天没来</span></div>
-        <div class="n2">来过 ${Number(o.c.visits)||0} 次 · 一共花了 ¥${money(o.spent)}</div>
-      </div>
-      <button class="btn mini" style="background:#a4637c;white-space:nowrap" onclick="copySilent('${o.c.id}')">喊一句</button>
-    </div>`).join('')}
-    <div class="hint">过了该来的点还没来的人，按她以往花的钱排的。点「喊一句」复制一段话，发完 14 天内不再出现，不会天天烦同一个人。</div>
-  </div>` : ''}
-
-  <div class="h2">快捷</div>
-  <div class="row">
-    <button class="btn" onclick="go('bill')">开单收款</button>
-    <button class="btn ghost" onclick="newCustomer()">加新客户</button>
-  </div>
-  <button class="btn ghost" style="margin-top:8px;width:100%;color:#8a6118;border-color:#f0dcb4;background:#fffaf0" onclick="openCheat()">前台速查 · 客人这么说，你就这么答</button>
-  `;
-}
-
 function onboardSteps(){
   db.settings = db.settings || {};
   const ob = db.settings.onboard || {};
@@ -2577,10 +2182,22 @@ function submitBill(){
 }
 
 /* 开错了能改、能删 */
+/* 美甲师自己改单：只认「今天 · 她自己开的」这一种，别的让老板娘改 */
+function staffEditOrder(oid){
+  const o = db.orders.find(x => x.id === oid);
+  if (!o) { toast('找不到这单'); return; }
+  const me = myName();
+  if (String(o.staff || '') !== me) { toast('这单不是记在你名下，让老板娘改'); return; }
+  if (String(o.date || '') !== TODAY()) { toast('只改今天的单，以前的让老板娘改'); return; }
+  ui.staffEdit = 1;
+  openEditOrder(oid);
+}
 function openEditOrder(oid){
   const o = db.orders.find(x => x.id === oid);
   if (!o) { toast('找不到这单'); return; }
-  const pn = (o.items||[]).map(i=>i.n).join('、') || '服务';
+  const asStaff = !!ui.staffEdit; ui.staffEdit = 0;
+  ui.editOid = oid;
+  ui.editItems = (o.items||[]).map(i => ({ n: i.n || '服务', p: Number(i.p) || 0 }));
   $('#modal').innerHTML = `
   <div class="modal" onclick="if(event.target===this)closeModal()">
     <div class="sheet">
@@ -2588,11 +2205,26 @@ function openEditOrder(oid){
         <div style="font-size:17px;font-weight:600">改这一单</div>
         <div class="x" onclick="closeModal()">✕</div>
       </div>
-      <div class="hint" style="margin-bottom:10px">${esc(o.name||'')} · ${esc(pn)}</div>
+      <div class="hint" style="margin-bottom:10px">${esc(o.name||'')}${asStaff ? ' · 只改项目、钱和备注；日期、换人找老板娘' : ''}</div>
       <label class="lb">日期</label>
-      <input class="inp" id="o_date" type="date" value="${esc(o.date)}">
+      <input class="inp" id="o_date" type="date" value="${esc(o.date)}"${asStaff ? ' disabled' : ''}>
+      <label class="lb">项目明细</label>
+      <div id="o_items"></div>
+      <div style="display:flex;gap:8px;margin-top:6px">
+        <select class="inp" id="o_add_svc" style="flex:1;margin:0">
+          <option value="">从价目里挑一项…</option>
+          ${SERVICES.map((s,i)=>`<option value="${i}">${esc(s.n)} ¥${s.p}</option>`).join('')}
+        </select>
+        <button class="btn ghost mini" style="width:70px" onclick="editItemAddSvc()">加上</button>
+      </div>
+      <div style="display:flex;gap:8px;margin-top:6px">
+        <input class="inp" id="o_add_name" style="flex:1;margin:0" placeholder="别的项目（自己写）">
+        <input class="inp" id="o_add_price" style="width:80px;margin:0" type="number" inputmode="decimal" placeholder="价格">
+        <button class="btn ghost mini" style="width:70px" onclick="editItemAddCustom()">加上</button>
+      </div>
       <label class="lb">实收金额（元）</label>
-      <input class="inp" id="o_amount" type="number" inputmode="decimal" value="${Number(o.amount)||0}">
+      <input class="inp" id="o_amount" type="number" inputmode="decimal" value="${Number(o.amount)||0}" oninput="editDiff()">
+      <div class="hint" id="o_diff" style="margin-top:-4px"></div>
       <label class="lb">怎么收的</label>
       <select class="inp" id="o_pay">${PAYS.map(p=>`<option${p===o.pay?' selected':''}>${p}</option>`).join('')}</select>
       <label class="lb">备注</label>
@@ -2601,6 +2233,113 @@ function openEditOrder(oid){
       <button class="btn ghost" style="margin-top:8px;color:var(--red);border-color:#f3d5dc" onclick="delOrder('${o.id}')">删掉这一单</button>
     </div>
   </div>`;
+  editOrderRender();
+}
+
+function editOrderRender(){
+  const sum = (ui.editItems||[]).reduce((s,i) => s + Number(i.p||0), 0);
+  const rows = (ui.editItems||[]).map((it,idx) => `
+    <div style="display:flex;gap:8px;align-items:center;margin-bottom:6px">
+      <div style="flex:1;font-size:13px;color:#3a2a31">${esc(it.n)}</div>
+      <input class="inp" style="width:86px;margin:0" type="number" inputmode="decimal" value="${Number(it.p)||0}" oninput="editItemPrice(${idx}, this.value)">
+      <button class="btn ghost mini" style="width:36px;color:var(--red)" onclick="editItemDel(${idx})">✕</button>
+    </div>`).join('') || '<div class="hint" style="margin:2px 0 6px">这单还没记明细，可以从下面加上</div>';
+  const el = $('#o_items');
+  if (el) el.innerHTML = rows + `<div style="font-size:11.5px;color:#8a7f85;margin:2px 0 4px">明细合计 <b style="color:#3a2a31">¥${money(sum)}</b> · ${(ui.editItems||[]).length} 项</div>`;
+  editDiff();
+}
+function editDiff(){
+  const sum = (ui.editItems||[]).reduce((s,i) => s + Number(i.p||0), 0);
+  const amt = Number(($('#o_amount')||{}).value) || 0;
+  const d = Math.round((amt - sum) * 100) / 100;
+  const el = $('#o_diff');
+  if (!el) return;
+  el.innerHTML = d === 0
+    ? '跟明细一致'
+    : (d < 0 ? '实收比明细少 <b>¥' + money(-d) + '</b>，算让价；报表按实收算'
+             : '实收比明细多 <b>¥' + money(d) + '</b>，多出来的没记在明细里');
+  el.style.color = d < 0 ? '#b4623f' : (d > 0 ? '#5e4f8a' : '#8a7f85');
+}
+function editItemPrice(idx, v){
+  if (!ui.editItems || !ui.editItems[idx]) return;
+  ui.editItems[idx].p = Number(v) || 0;
+  editOrderRender();
+}
+function editItemDel(idx){
+  if (!ui.editItems) return;
+  ui.editItems.splice(idx, 1);
+  editOrderRender();
+}
+function editItemAddSvc(){
+  const sel = $('#o_add_svc');
+  const i = sel ? Number(sel.value) : NaN;
+  if (!(i >= 0) || !SERVICES[i]) { toast('先在上面挑一项'); return; }
+  ui.editItems.push({ n: SERVICES[i].n, p: Number(SERVICES[i].p) || 0 });
+  const amt = $('#o_amount');
+  if (amt) amt.value = (ui.editItems||[]).reduce((s,x) => s + Number(x.p||0), 0);
+  editOrderRender();
+}
+function editItemAddCustom(){
+  const n = (($('#o_add_name')||{}).value || '').trim();
+  const p = Number(($('#o_add_price')||{}).value) || 0;
+  if (!n) { toast('写个名字'); return; }
+  ui.editItems.push({ n: n, p: p });
+  if ($('#o_add_name')) $('#o_add_name').value = '';
+  if ($('#o_add_price')) $('#o_add_price').value = '';
+  const amt = $('#o_amount');
+  if (amt) amt.value = (ui.editItems||[]).reduce((s,x) => s + Number(x.p||0), 0);
+  editOrderRender();
+}
+
+/* 她名下所有单子的最早/最晚日期（改日期后重算上次到店、首访用） */
+function custOrderDates(cid){
+  let first = '', last = '';
+  (db.orders||[]).forEach(o => {
+    if (o.cid !== cid || !o.date) return;
+    if (!first || o.date < first) first = o.date;
+    if (!last || o.date > last) last = o.date;
+  });
+  return { first, last };
+}
+
+/* 改了单子，跟着这单卖出去的次卡也要对齐：日期跟单子走，卡项删了/加了，卡也删/加 */
+/* 改完单子，把次卡那边发生的事说清楚 */
+function cardFixWord(f){
+  if (!f) return "";
+  const bits = [];
+  if (f.moved) bits.push("这张卡「哪天买的」跟着改了");
+  if (f.dropped) bits.push("撤掉 " + f.dropped + " 张没用过的卡");
+  if (f.added) bits.push("补上 " + f.added + " 张新卡");
+  if (f.kept) bits.push("用过的卡留着没删");
+  return bits.length ? "；次卡那边：" + bits.join("，") : "";
+}
+function syncCardsForOrder(o, items){
+  db.cards = Array.isArray(db.cards) ? db.cards : [];
+  const res = { moved: 0, dropped: 0, added: 0, kept: 0 };
+  const wanted = [];
+  (items || []).forEach(it => { const r = cardRuleFor(it.n); if (r) wanted.push({ r: r, p: Number(it.p) || 0 }); });
+  const mine = db.cards.filter(x => x && x.orderId === o.id);
+  const used = [];
+  mine.forEach(x => {
+    const at = wanted.findIndex(w => used.indexOf(w) < 0 && w.r.name === x.name);
+    if (at >= 0) {
+      const w = wanted[at]; used.push(w);
+      if (String(x.soldAt || "") !== String(o.date || "")) { x.soldAt = o.date; res.moved++; }
+      x.price = w.p;
+      return;
+    }
+    /* 这单已经不卖这张卡了：没用过就撤掉；用过了不能凭空消失 */
+    if ((x.hist || []).length || Number(x.left) < Number(x.total)) { x.note = "卖卡的那单已改"; res.kept++; return; }
+    x.__drop = 1; res.dropped++;
+  });
+  if (res.dropped) db.cards = db.cards.filter(x => !(x && x.__drop));
+  wanted.forEach(w => {
+    if (used.indexOf(w) >= 0) return;
+    db.cards.push({ id: uid(), cid: o.cid, name: w.r.name, total: w.r.total, left: w.r.total,
+      price: w.p, soldAt: o.date, orderId: o.id, hist: [] });
+    res.added++;
+  });
+  return res;
 }
 
 function saveOrder(oid){
@@ -2609,20 +2348,35 @@ function saveOrder(oid){
   const d = ($('#o_date')||{}).value || o.date;
   const amt = Number(($('#o_amount')||{}).value);
   if (!(amt > 0)) { toast('金额要大于 0'); return; }
+  const items = (ui.editItems||[]).filter(it => it && it.n && it.n.trim())
+    .map(it => ({ n: it.n.trim(), p: Math.round((Number(it.p)||0) * 100) / 100 }));
   const c = db.customers.find(x => x.id === o.cid);
   const old = Number(o.amount) || 0;
   const oldDate = o.date;
   o.date = d; o.amount = amt;
+  o.items = items;
+  const cardFix = syncCardsForOrder(o, items);
   o.pay = ($('#o_pay')||{}).value || o.pay;
   o.note = ($('#o_note')||{}).value || '';
   if (c) {
     if (amt !== old) c.totalSpent = Math.round(((c.totalSpent||0) - old + amt) * 100) / 100;
-    if (c.lastVisit === oldDate && d !== oldDate) {
-      c.lastVisit = d;
-      c.nextDue = addDays(d, Number(db.settings.cycleDays)||35);
+    /* 日期一改，最近到店/首访要按她名下所有单子重新取，不是直接写这一个日期：
+       ① 把一张老单改到最近（比原 lastVisit 还晚）→ 原来根本不更新，回访提醒白等几天
+       ② 把最近那张倒回去 → 原来直接写成旧日期，可她还另有一张更晚的单，回访日被拉到过去 */
+    const cyc = Number(db.settings.cycleDays)||35;
+    const ds = custOrderDates(c.id);
+    const newest = ds.last || d, oldest = ds.first || d;
+    if (c.lastVisit === oldDate || !c.lastVisit || d > c.lastVisit || newest > c.lastVisit) {
+      c.lastVisit = newest;
+      c.nextDue = addDays(newest, cyc);
     }
+    if (!c.firstVisit || c.firstVisit === oldDate || d < c.firstVisit) c.firstVisit = oldest;
   }
-  saveDB(); closeModal(); render(); toast('改好了，' + money(amt));
+  const sum = items.reduce((s,i) => s + Number(i.p||0), 0);
+  saveDB(); closeModal(); render();
+  const gap = Math.round((amt - sum) * 100) / 100;
+  toast('改好了，' + money(amt) + (gap < 0 ? '（让价 ' + money(-gap) + '）' : (gap > 0 ? '（明细只记了 ' + money(sum) + '）' : ''))
++ cardFixWord(cardFix));
 }
 
 const CUST_HIST_DAYS = 7, CUST_HIST_MAX = 30;
@@ -7217,7 +6971,8 @@ function viewToday(){
     const items = (o.items || []).map(function(x){ return x.n; }).filter(Boolean).join('、') || '服务';
     return '<div class="item"><div class="av" style="background:#f1f8f3;color:#3f7a52;font-size:11px">好</div>'
       + '<div class="mid"><div class="n1">' + esc(o.name || '客人') + '</div><div class="n2">' + esc(items) + (o.pay ? ' · ' + esc(o.pay) : '') + '</div></div>'
-      + '<div style="font-size:13px;font-weight:700;color:#3d3237;white-space:nowrap">¥' + money(o.amount) + '</div></div>';
+      + '<div style="font-size:13px;font-weight:700;color:#3d3237;white-space:nowrap">¥' + money(o.amount) + '</div>'
+      + '<button class="btn mini ghost" style="white-space:nowrap;margin-left:8px" onclick="staffEditOrder(\'' + o.id + '\')">改</button></div>';
   }).join('') : '';
   return '<div class="h2">今天</div>'
     + '<div class="card" style="background:linear-gradient(180deg,#fff,#fdf6f8)">'
@@ -7256,7 +7011,7 @@ function viewAppts(){
       + '<button class="' + (only ? '' : 'on') + '" onclick="ui.staffOnly=false;render()">看全店</button>'
     + '</div>'
     + blocks
-    + '<div class="hint">只看到今天和明天。改时间、换人、取消，请老板娘在管理端改；你这边点「开单」，这一单就记到你名下。</div>';
+    + '<div class="hint">只看到今天和明天。改时间、换人、取消，请老板娘在管理端改；开错了项目，在今日页那一单后面点「改」就行。你这边点「开单」，这一单就记到你名下。</div>';
 }
 function staffStat(k, v){
   return '<div style="flex:1"><div style="font-size:17px;font-weight:700;color:#3d3237;letter-spacing:-.4px">' + v + '</div>'
@@ -7276,7 +7031,8 @@ function viewMe(){
     const items = (o.items || []).map(function(x){ return x.n; }).filter(Boolean).join('、') || '服务';
     return '<div class="item"><div class="av" style="background:#f6f4fd;color:#7a63c9;font-size:10.5px">' + esc(String(o.date || '').slice(5)) + '</div>'
       + '<div class="mid"><div class="n1">' + esc(o.name || '客人') + '</div><div class="n2">' + esc(items) + '</div></div>'
-      + '<div style="font-size:13px;font-weight:700;color:#3d3237;white-space:nowrap">¥' + money(o.amount) + '</div></div>';
+      + '<div style="font-size:13px;font-weight:700;color:#3d3237;white-space:nowrap">¥' + money(o.amount) + '</div>'
+      + '<button class="btn mini ghost" style="white-space:nowrap;margin-left:8px" onclick="staffEditOrder(\'' + o.id + '\')">改</button></div>';
   }).join('') : '<div class="empty">还没有记在你名下的单</div>';
   return '<div class="h2">我的</div>'
     + '<div class="card" style="background:linear-gradient(180deg,#fff,#fdf6f8)">'
