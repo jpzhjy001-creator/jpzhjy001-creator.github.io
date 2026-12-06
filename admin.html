@@ -2740,6 +2740,15 @@ function openEditOrder(oid){
       <div class="hint" id="o_diff" style="margin-top:-4px"></div>
       <label class="lb">怎么收的</label>
       <select class="inp" id="o_pay">${PAYS.map(p=>`<option${p===o.pay?' selected':''}>${p}</option>`).join('')}</select>
+      <label class="lb">这一单记在谁头上</label>
+      <select class="inp" id="o_staff">${(function(){
+        const l = staffList().slice();
+        if (o.staff && l.indexOf(o.staff) < 0) l.push(o.staff + '（已不在名单）');
+        return l.map(n => {
+          const v = n.replace('（已不在名单）','');
+          return `<option value="${esc(v)}"${v === (o.staff||'') ? ' selected' : ''}>${esc(n)}</option>`;
+        }).join('');
+      })()}</select>
       <label class="lb">备注</label>
       <input class="inp" id="o_note" value="${esc(o.note||'')}" placeholder="可不填">
       <button class="btn" style="margin-top:14px" onclick="saveOrder('${o.id}')">保存</button>
@@ -2815,9 +2824,12 @@ function saveOrder(oid){
   const c = db.customers.find(x => x.id === o.cid);
   const old = Number(o.amount) || 0;
   const oldDate = o.date;
+  const oldStaff = o.staff || '';
+  const newStaff = (($('#o_staff')||{}).value || '').trim();
   o.date = d; o.amount = amt;
   o.items = items;
   o.pay = ($('#o_pay')||{}).value || o.pay;
+  if (newStaff) o.staff = newStaff;
   o.note = ($('#o_note')||{}).value || '';
   if (c) {
     if (amt !== old) c.totalSpent = Math.round(((c.totalSpent||0) - old + amt) * 100) / 100;
@@ -2829,7 +2841,8 @@ function saveOrder(oid){
   const sum = items.reduce((s,i) => s + Number(i.p||0), 0);
   saveDB(); closeModal(); render();
   const gap = Math.round((amt - sum) * 100) / 100;
-  toast('改好了，' + money(amt) + (gap < 0 ? '（让价 ' + money(-gap) + '）' : (gap > 0 ? '（明细只记了 ' + money(sum) + '）' : '')));
+  toast('改好了，' + money(amt) + (gap < 0 ? '（让价 ' + money(-gap) + '）' : (gap > 0 ? '（明细只记了 ' + money(sum) + '）' : ''))
+    + (newStaff && oldStaff && newStaff !== oldStaff ? '，从 ' + oldStaff + ' 挪到 ' + newStaff + ' 名下' : ''));
 }
 
 const CUST_HIST_DAYS = 7, CUST_HIST_MAX = 30;
