@@ -3912,7 +3912,7 @@ function viewAppts(){
   ${weekStrip()}
   <div class="agTop">
     <div class="agMon">${Number(ui.adt.slice(5,7))}月
-      <span style="font-size:11.5px;font-weight:400;color:#8a7a82">${Number(ui.adt.slice(8))}日 周${'日一二三四五六'.charAt(parseD(ui.adt).getDay())}</span></div>
+      <span style="font-size:11.5px;font-weight:400;color:#8a7a82">${Number(ui.adt.slice(8))}日 周${'日一二三四五六'.charAt(parseD(ui.adt).getDay())}${ui.adt.slice(0,4) !== TODAY().slice(0,4) ? ' · ' + ui.adt.slice(0,4) : ''}</span></div>
     <div class="agSeg">
       <button class="${ui.amode === 'agenda' ? 'on' : ''}" onclick="ui.amode='agenda';render()">清单</button>
       <button class="${ui.amode === 'board' ? 'on' : ''}" onclick="ui.amode='board';render()">排班</button>
@@ -4076,7 +4076,7 @@ const SVC_ALIAS = {
   '手绘款式':'复杂款式(叠加/立体/拼钻)', '延长甲':'半贴延长', '延长':'半贴延长',
   '脚甲单色':'足部单色(实色/碎钻)', '脚甲款式':'足部款式', '脚甲':'足部单色(实色/碎钻)',
   '手部护理':'精致修手', '足部护理':'足部精修(不含搓足底)', '修手':'精致修手',
-  '卸甲':'卸本甲', '钻饰':'施华洛世奇钻(每颗)'
+  '卸甲':'卸本甲', '钻饰':'施华洛世奇钻(每颗)', '合金饰品':'Lz高定合金饰品(每个)', 'Lz合金饰品':'Lz高定合金饰品(每个)', '足部猫眼':'足部猫眼单色'
 };
 /* 客人端写「三次卡·单色3次」，店里记「三次卡·单色(3次)」——括号、空格、全角半角都不算差别 */
 function normSvc(n){
@@ -4102,6 +4102,49 @@ function _cn2n(s){
   const m = { '一':1,'二':2,'两':2,'三':3,'四':4,'五':5,'六':6,'七':7,'八':8,'九':9,'十':10,'十一':11,'十二':12 };
   return m[s] || 0;
 }
+/* —— 客人发来的那句「1月3日」到底是哪一年 ——
+   12 月里说「1月3日」，说的就是明年；6 月里说「1月3日」，那是她记岔了/回头看老消息。
+   规则：不早于今天 → 今年；早于今天但离下一次不到 90 天 → 明年；再远就照实记（页面上会显示是过去的单）。 */
+function _realYmd(y, mo, dy){
+  const d = new Date(y, mo - 1, dy);
+  if (d.getFullYear() !== y || d.getMonth() !== mo - 1 || d.getDate() !== dy) return '';
+  return dstr(d);
+}
+function nearYearDate(mo, dy){
+  mo = Number(mo); dy = Number(dy);
+  const y = new Date().getFullYear(), t = TODAY();
+  const thisY = _realYmd(y, mo, dy);
+  if (!thisY) return _realYmd(y + 1, mo, dy) || t;
+  if (thisY >= t) return thisY;
+  const nextY = _realYmd(y + 1, mo, dy);
+  if (nextY) {
+    const gap = (parseD(nextY) - parseD(t)) / 86400000;
+    if (gap > 0 && gap <= 90) return nextY;
+  }
+  return thisY;
+}
+/* —— 客人端的项目名 ≠ 店里价目表的写法 ——
+   客人端：单色甲（含建构）／轻奢款式／足部猫眼／残甲修补/指；店里：单色甲(含建构)／轻奢款式(法式/醋酸/晕染)／足部猫眼单色。
+   先把括号、空格、全角半角抹平再比；价目名里带说明的，用括号前那截也算一次。取最长的那个命中的，别让「复杂款式」被「款式」抓成「简单款式」。 */
+function svcFromText(t){
+  const nt = normSvc(t);
+  let best = '', bestLen = 0;
+  const pool = [];
+  for (const s of SERVICES) {
+    pool.push({ k: s.n, v: s.n });
+    const base = String(s.n).split('(')[0];
+    if (base && base !== s.n) pool.push({ k: base, v: s.n });
+  }
+  for (const key of Object.keys(SVC_ALIAS)) pool.push({ k: key, v: SVC_ALIAS[key] });
+  for (const p of pool) {
+    const nk = normSvc(p.k);
+    if (nk && nk.length > bestLen && nt.indexOf(nk) >= 0) { best = p.v; bestLen = nk.length; }
+  }
+  if (best) return best;
+  const kw = ['单色','猫眼','款式','延长','甲型','卸','修补','钻','饰品','合金','修手'];
+  for (const k of kw) { if (t.indexOf(k) >= 0) return k; }
+  return '';
+}
 function parseApptText(t){
   const out = { date:'', time:'', name:'', phone:'', service:'', note:'', no:'', refName:'' };
   let m;
@@ -4112,7 +4155,7 @@ function parseApptText(t){
     out.date = m[1] + '-' + String(m[2]).padStart(2,'0') + '-' + String(m[3]).padStart(2,'0');
   }
   if (!out.date && (m = t.match(/(\d{1,2})\s*月\s*(\d{1,2})\s*[日号]/))) {
-    out.date = new Date().getFullYear() + '-' + String(m[1]).padStart(2,'0') + '-' + String(m[2]).padStart(2,'0');
+    out.date = nearYearDate(m[1], m[2]);
   }
   if (!out.date) {
     if (/后天/.test(t)) out.date = addDays(TODAY(), 2);
@@ -4138,26 +4181,18 @@ function parseApptText(t){
       let h = /^\d+$/.test(m[2]) ? Number(m[2]) : _cn2n(m[2]);
       const ap = m[1] || '';
       if (/下午|晚上|傍晚|中午/.test(ap) && h < 12) h += 12;
-      if (/上午/.test(ap) && h === 12) h = 0;
+      if (/上午/.test(ap) && h === 12) h = 12;
       let mi = 0;
       if (m[3] === '半') mi = 30;
       else if (m[3]) mi = Number(m[3]);
       if (h >= 0 && h <= 23 && mi <= 59) out.time = String(h).padStart(2,'0') + ':' + String(mi).padStart(2,'0');
     }
   }
-  const keys = Object.keys(SVC_ALIAS).sort((a,b) => b.length - a.length);
-  const names = SERVICES.map(s => s.n).concat(keys).sort((a,b) => b.length - a.length);
-  for (const n of names) {
-    if (t.indexOf(n) >= 0) { out.service = SVC_ALIAS[n] || n; break; }
-  }
-  if (!out.service) {
-    const kw = ['单色','猫眼','款式','延长','甲型','卸','修补','钻','饰品','修手'];
-    for (const k of kw) { if (t.indexOf(k) >= 0) { out.service = k; break; } }
-  }
+  out.service = svcFromText(t);
   if ((m = t.match(/[（(]\s*([^\s，,。、！!？?（）()]{1,12}?)\s*推荐的\s*[）)]/))) out.refName = m[1];
   if (!out.refName && (m = t.match(/(?:介绍人|推荐人)[:：]\s*([^\s，,。、！!？?（）()]{1,10})/))) out.refName = m[1];
   if (!out.refName && (m = t.match(/([^\s，,。、！!？?（）()]{1,10})\s*推荐来的/))) out.refName = m[1];
-  if ((m = t.match(/(?:备注|方式)[:：]\s*([^\n\r]+)/))) out.note = m[1];
+  if ((m = t.match(/(?:备注|方式)[:：]\s*([^\n\r]+)/))) out.note = m[1].split(/[。～~]/)[0].replace(/[，,]?\s*方便的话[\s\S]*$/, '').replace(/[，,]\s*$/, '').trim();
   if ((m = t.match(/(?:预约号|申请号|单号)[:：]\s*([A-Za-z0-9\-]+)/))) out.no = m[1];
   return out;
 }
@@ -4222,7 +4257,9 @@ function importApptText(t){
   saveDB();
   ui.adt = date;
   render();
-  let msg = '已排进 ' + date.slice(5) + ' ' + time;
+  const _y = String(date).slice(0, 4), _ty = String(TODAY()).slice(0, 4);
+  let msg = '已排进 ' + (_y === _ty ? date.slice(5) : date) + ' ' + time;
+  if (_y !== _ty) msg += '（' + (Number(_y) > Number(_ty) ? '明年' : '去年') + '，确认一下）';
   if (service) msg += ' · ' + service;
   msg += refLine + clashMsg;
   if (miss.length) msg += '（' + miss.join('、') + '没认出来，点开改一下）';
