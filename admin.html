@@ -965,7 +965,7 @@ function render(){
   $('#topdate').textContent = (() => { const d = new Date(); return (d.getMonth()+1)+'月'+d.getDate()+'日 周'+WK[d.getDay()]; })();
   const view = { today:viewToday, customers:viewCustomers, bill:viewBill, appts:viewAppts, train:viewTrain, report:viewReport }[ui.tab];
   IN_RENDER = true;
-  $('#app').innerHTML = (ui.tab === 'today' ? (corruptBar() + lostBar() + awayBar() + bakNudgeBar() + inboxErrBar() + relayBar() + inboxBar() + notiBar() + pwaHint() + wxBar() + remindBar()) : '') + preRestoreBar() + saveFailBar() + cloudWarnBar() + view();
+  $('#app').innerHTML = (ui.tab === 'today' ? (corruptBar() + lostBar() + awayBar() + bakNudgeBar() + inboxErrBar() + relayBar() + inboxBar() + notiBar() + pwaHint() + wxBar() + remindBar()) : '') + lgBar() + preRestoreBar() + saveFailBar() + cloudWarnBar() + view();
   IN_RENDER = false;
   $$('.nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === ui.tab));
   if (ui.tab === 'bill') updateBillSum();
@@ -5750,9 +5750,69 @@ function ledgerCheck(){
     d:'日期格式坏了（空着或不是 2026-01-01 这种），这些单进不了当月报表，等于凭空少钱。' });
   return out;
 }
+/* 按单子重算会一次改掉很多人的次数/累计/余额，改错了原来没地方退。
+   所以重算前整本留一份底，顶上挂条「刚才按单子重算过」，能一键退回。 */
+const LG_KEY = KEY + '__lg';
+let LG_MEM = null, LG_MEM_ONLY = false;
+function lgPending(){
+  if (LG_MEM) return LG_MEM;
+  try {
+    const raw = localStorage.getItem(LG_KEY);
+    if (!raw) return null;
+    const o = JSON.parse(raw);
+    return (o && o.db) ? o : null;
+  } catch(e){ return null; }
+}
+function lgSnapshot(n, names){
+  let before = null;
+  try { before = JSON.parse(JSON.stringify(db)); } catch(e){ return; }
+  const pack = { at: Date.now(), n: n || 0, names: names || [], db: before,
+    orders: (before.orders||[]).length, customers: (before.customers||[]).length };
+  LG_MEM = pack; LG_MEM_ONLY = false;
+  const raw = JSON.stringify(pack);
+  let ok = false;
+  try { localStorage.setItem(LG_KEY, raw); ok = (localStorage.getItem(LG_KEY) || '').length === raw.length; } catch(e){ ok = false; }
+  if (!ok) {
+    preTrimBak();
+    try { localStorage.setItem(LG_KEY, raw); ok = (localStorage.getItem(LG_KEY) || '').length === raw.length; } catch(e){ ok = false; }
+  }
+  LG_MEM_ONLY = !ok;
+}
+function lgBar(){
+  const p = lgPending();
+  if (!p) return '';
+  const when = new Date(p.at).toLocaleString('zh-CN');
+  const who = (p.names || []).slice(0, 3).map(esc).join('、') + ((p.names||[]).length > 3 ? ' 等' : '');
+  return `<div class="card" style="background:#f4f7ff;border:1px solid #b9c8ee">
+    <div style="font-weight:700;font-size:14px;color:#2f4d92">刚才按单子把账重算了一遍</div>
+    <div style="font-size:11.5px;line-height:1.8;color:#4d5f85;margin-top:4px">${esc(when)} 改的 <b>${p.n}</b> 位客人${who ? '（' + who + '）' : ''}，次数、累计、余额都按单子重新算过。单子一张没动。要是觉得哪里不对，点下面就能退回重算之前。${LG_MEM_ONLY ? '<br><b>写不进手机存储，这份只是暂时记着：这次别关页面。</b>' : ''}</div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-top:9px">
+      <button class="btn mini" style="width:100%;margin:0;padding:9px 2px;font-size:11.5px" onclick="undoLgRestore()">退回到重算前</button>
+      <button class="btn mini ghost" style="width:100%;margin:0;padding:9px 2px;font-size:11.5px" onclick="lgDismiss()">就这样，挺好</button>
+    </div>
+  </div>`;
+}
+function undoLgRestore(){
+  const p = lgPending();
+  if (!p) { toast('退回用的底已经不在了'); return; }
+  if (!confirm('退回到按单子重算之前？\n那时是 ' + p.orders + ' 单、' + p.customers + ' 位客人。')) return;
+  applyObj(p.db, 'over', 1);
+  try { localStorage.removeItem(LG_KEY); } catch(e){}
+  LG_MEM = null; LG_MEM_ONLY = false;
+  toast('退回去了：' + p.orders + ' 单');
+  render();
+}
+function lgDismiss(){
+  try { localStorage.removeItem(LG_KEY); } catch(e){}
+  LG_MEM = null; LG_MEM_ONLY = false;
+  render(); toast('好，这条就不提了');
+}
+let LG_MORE = false;
+function lgMore(){ LG_MORE = !LG_MORE; render(); }
 function ledgerFixDrift(){
   const r = ledgerCalc();
   if (!r.drift.length) { toast('已经是对的了'); return; }
+  lgSnapshot(r.drift.length, r.drift.map(x => (x.c && x.c.name) || '没写名字'));
   let n = 0;
   r.drift.forEach(x => {
     const c = x.c, a = x.a, cyc = r.cyc;
@@ -5764,7 +5824,7 @@ function ledgerFixDrift(){
     n++;
   });
   saveDB(); render();
-  toast('按单子重算好了：' + n + ' 位客人');
+  toast('重算好了：' + n + ' 位客人' + (LG_MEM_ONLY ? '' : '，顶上能退回'));
 }
 function ledgerFixDup(){
   const r = ledgerCalc();
@@ -5801,13 +5861,18 @@ function ledgerBar(){
     ${iss.map(x => `<div style="margin-top:9px;padding-top:9px;border-top:1px dashed #f0e0c6">
       <div style="font-size:12px;font-weight:700;color:${x.lv==='bad'?'#b3254a':'#8a6a2a'}">${x.t}</div>
       <div style="font-size:11.5px;line-height:1.8;color:#8a7350;margin-top:2px">${x.d}</div>
-      ${x.k==='drift' ? `<div style="font-size:11px;line-height:1.85;color:#9a8a70;margin-top:4px">${ledgerCalc().drift.slice(0,4).map(d => esc(d.c.name) + '：' + d.items.join('，')).join('<br>')}${ledgerCalc().drift.length>4?'<br>还有 '+(ledgerCalc().drift.length-4)+' 位…':''}</div>` : ''}
-      ${x.k==='amount' ? `<div style="font-size:11px;line-height:1.85;color:#9a8a70;margin-top:4px">${ledgerCalc().bad.filter(b=>b.k==='amount').slice(0,4).map(b => esc(b.o.name||'没写名字') + ' · ' + esc(String(b.o.date||'没日期')) + ' · 「' + esc(String(b.o.amount)) + '」').join('<br>')}</div>` : ''}
+      ${x.k==='drift' ? (() => { const d = ledgerCalc().drift; const show = LG_MORE ? d : d.slice(0,4);
+        return `<div style="font-size:11px;line-height:1.85;color:#9a8a70;margin-top:4px">${show.map(dd => esc(dd.c.name) + '：' + dd.items.join('，')).join('<br>')}${d.length>4 ? `<div style="margin-top:5px"><button class="btn ghost mini" style="margin:0;padding:5px 9px;font-size:11px" onclick="lgMore()">${LG_MORE ? '收起，只看前 4 位' : ('看全部 ' + d.length + ' 位')}</button></div>` : ''}</div>`; })() : ''}
+      ${x.k==='amount' ? (() => { const bd = ledgerCalc().bad.filter(b=>b.k==='amount'); const show = LG_MORE ? bd : bd.slice(0,4);
+        return `<div style="font-size:11px;line-height:1.85;color:#9a8a70;margin-top:4px">${show.map(b => esc(b.o.name||'没写名字') + ' · ' + esc(String(b.o.date||'没日期')) + ' · 「' + esc(String(b.o.amount)) + '」').join('<br>')}${bd.length>4 ? `<div style="margin-top:5px"><button class="btn ghost mini" style="margin:0;padding:5px 9px;font-size:11px" onclick="lgMore()">${LG_MORE ? '收起，只看前 4 张' : ('看全部 ' + bd.length + ' 张')}</button></div>` : ''}</div>`; })() : ''}
+      ${x.k==='dup' ? (() => { const ids = ledgerCalc().dupIds; const show = LG_MORE ? ids : ids.slice(0,4);
+        return `<div style="font-size:11px;line-height:1.85;color:#9a8a70;margin-top:4px">单号：${show.map(esc).join('、')}${ids.length>4 ? `<div style="margin-top:5px"><button class="btn ghost mini" style="margin:0;padding:5px 9px;font-size:11px" onclick="lgMore()">${LG_MORE ? '收起，只看前 4 组' : ('看全部 ' + ids.length + ' 组')}</button></div>` : ''}</div>`; })() : ''}
     </div>`).join('')}
     <div class="row" style="margin-top:11px">
       ${iss.some(x=>x.k==='drift') ? `<button class="btn mini" style="flex:1;margin:0" onclick="ledgerFixDrift()">按单子重算</button>` : ''}
       ${iss.some(x=>x.k==='dup') ? `<button class="btn mini ghost" style="flex:1;margin:0" onclick="ledgerFixDup()">清掉重复单</button>` : ''}
     </div>
+    ${iss.some(x=>x.k==='drift') && iss.some(x=>x.k==='dup') ? `<div class="hint">两边都有的时候，<b>先清掉重复单，再按单子重算</b>——不然重复那张也会被算进次数和累计，重算完还得再清一次。</div>` : ''}
     ${fixable.length ? '' : '<div class="hint">上面这几类要你自己去客户页改，系统不替你猜金额。</div>'}
   </div>`;
 }
