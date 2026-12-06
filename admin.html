@@ -2813,6 +2813,17 @@ function editItemAddCustom(){
   editOrderRender();
 }
 
+/* 她名下所有单子的最早/最晚日期（改日期后重算上次到店、首访用） */
+function custOrderDates(cid){
+  let first = '', last = '';
+  (db.orders||[]).forEach(o => {
+    if (o.cid !== cid || !o.date) return;
+    if (!first || o.date < first) first = o.date;
+    if (!last || o.date > last) last = o.date;
+  });
+  return { first, last };
+}
+
 function saveOrder(oid){
   const o = db.orders.find(x => x.id === oid);
   if (!o) { toast('找不到这单'); return; }
@@ -2833,10 +2844,17 @@ function saveOrder(oid){
   o.note = ($('#o_note')||{}).value || '';
   if (c) {
     if (amt !== old) c.totalSpent = Math.round(((c.totalSpent||0) - old + amt) * 100) / 100;
-    if (c.lastVisit === oldDate && d !== oldDate) {
-      c.lastVisit = d;
-      c.nextDue = addDays(d, Number(db.settings.cycleDays)||35);
+    /* 日期一改，最近到店/首访要按她名下所有单子重新取，不是直接写这一个日期：
+       ① 把一张老单改到最近（比原 lastVisit 还晚）→ 原来根本不更新，回访提醒白等几天
+       ② 把最近那张倒回去 → 原来直接写成旧日期，可她还另有一张更晚的单，回访日被拉到过去 */
+    const cyc = Number(db.settings.cycleDays)||35;
+    const ds = custOrderDates(c.id);
+    const newest = ds.last || d, oldest = ds.first || d;
+    if (c.lastVisit === oldDate || !c.lastVisit || d > c.lastVisit || newest > c.lastVisit) {
+      c.lastVisit = newest;
+      c.nextDue = addDays(newest, cyc);
     }
+    if (!c.firstVisit || c.firstVisit === oldDate || d < c.firstVisit) c.firstVisit = oldest;
   }
   const sum = items.reduce((s,i) => s + Number(i.p||0), 0);
   saveDB(); closeModal(); render();
