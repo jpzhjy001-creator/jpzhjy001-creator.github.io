@@ -2549,9 +2549,9 @@ function voucherBox(){
     <div style="font-size:12.5px;font-weight:700;color:#3a5c9e">${esc(plat)}团购券核销</div>
     <div style="font-size:11.5px;color:#54698f;line-height:1.7;margin-top:3px">客人在${esc(plat)}上买的券，券款由平台结算给你；这儿只收补的差价。券面填对，补差价会自动减。</div>
     <div class="row" style="margin-top:9px">
-      <input class="inp" type="number" inputmode="decimal" placeholder="券面额（如 39）" value="${ui.bill.vFace || ''}"
+      <input class="inp" id="vFaceInp" type="number" inputmode="decimal" placeholder="券面额（如 39）" value="${ui.bill.vFace || ''}"
         oninput="onVFace(this.value)">
-      <input class="inp" placeholder="核销码（可不填）" value="${esc(ui.bill.vCode || '')}"
+      <input class="inp" id="vCodeInp" placeholder="核销码（可不填）" value="${esc(ui.bill.vCode || '')}"
         oninput="ui.bill.vCode=this.value">
     </div>
     <div style="margin-top:9px;font-size:12.5px;color:#3a5c9e" id="vDiffLine">项目原价 ¥${money(sum)} － 券面 ¥${money(face)} ＝ <b>补差价 ¥${money(diff)}</b></div>
