@@ -1,6 +1,6 @@
 /* 野田美甲 · 门店管理：图标能装到桌面 + 断网也能开门做生意
-   v9：装到手机上的那一刻就把外壳存下来（不再依赖"打开过一次"） */
-const CACHE = 'yeda-admin-v9';
+   v10：收银加核销与分两笔收；外壳缓存换版本，手机上才会拿到新版 */
+const CACHE = 'yeda-admin-v10';
 const SHELL = ['./admin.html', './staff.html', './manifest.webmanifest', './manifest-staff.webmanifest',
   './icon-180.png', './icon-192.png', './icon-512.png', './icon-512-mask.png'];
 
