@@ -434,9 +434,9 @@ const SERVICES = [
   {n:'残甲修补(每指)', p:10}, {n:'施华洛世奇钻(每颗)', p:5},
   {n:'Lz高定合金饰品(每个)', p:10}
 ];
-const PAYS = ['微信', '支付宝', '现金', '储值扣款', '抖音团购', '美团团购'];
+const PAYS = ['微信', '支付宝', '现金', '储值扣款', '抖音核销', '美团核销'];
 /* 团购核销：券是客人在平台买的，钱由平台结算，店里只收补的差价 */
-const VPAYS = ['抖音团购', '美团团购'];
+const VPAYS = ['抖音核销', '美团核销'];
 const SOURCES = ['路过/街边', '美团点评', '小红书', '抖音', '老客介绍', '朋友圈', '其他'];
 
 function defaultDB(){
@@ -1332,7 +1332,7 @@ function openCustomer(id, draft){
 
   const his = orders.length ? orders.map(o => `
     <div class="kv">
-      <span class="k">${esc(o.date)} · ${esc((o.items||[]).map(i=>i.n).join('、') || '服务')} · ${esc(o.pay||'')}</span>
+      <span class="k">${esc(o.date)} · ${esc((o.items||[]).map(i=>i.n).join('、') || '服务')} · ${esc(orderPayText(o))}${o.voucher ? '（' + esc(payLabel(o.voucher.p)) + ' · 券 ¥' + money(o.voucher.face) + '）' : ''}</span>
       <span style="display:flex;align-items:center;gap:8px"><b>¥${money(o.amount)}</b><a style="font-size:12.5px;color:#c98a9e;text-decoration:underline;cursor:pointer;display:inline-block;padding:10px 9px;margin:-10px -9px" onclick="openEditOrder('${o.id}')">改</a></span>
     </div>`).join('') : '<div class="empty">还没有消费记录</div>';
 
@@ -1620,7 +1620,7 @@ function billFor(id, svc){
   /* 手里还有别人的半单：先挂起来，别一声不响清掉 */
   if (billHas(ui.bill) && ui.bill.cid !== id) holdPut(ui.bill);
   const keep = (ui.bill && ui.bill.staff) || staffDef();
-  ui.bill = { cid:id, items:[], amount:'', pay:'微信', note:'', staff: keep, vFace:'', vCode:'', _at: 0 };
+  ui.bill = { cid:id, items:[], amount:'', pay:'微信', note:'', staff: keep, vFace:'', vCode:'', pay2:'', amt2:'', _at: 0 };
   const ci = svc ? svcIndexBy(svc) : -1;
   if (ci >= 0) ui.bill.items = [{ n: SERVICES[ci].n, p: SERVICES[ci].p }];
   closeModal(); go('bill');
@@ -1652,7 +1652,7 @@ function openRecharge(id){
         <span class="chip" onclick="fillR(1000,150)">充1000送150</span>
         <span class="chip" onclick="fillR(2000,400)">充2000送400</span>
       </div>
-      <label class="lb">实收金额</label>
+      <label class="lb">${ui.bill.pay2 ? '第一笔实收' : '实收金额'}</label>
       <input class="inp" id="r_amt" type="number" inputmode="decimal" placeholder="500">
       <label class="lb">赠送金额</label>
       <input class="inp" id="r_bonus" type="number" inputmode="decimal" value="0">
@@ -1850,7 +1850,7 @@ function billStaleBar(){
 }
 function billReset(){
   const keep = ui.bill.staff || staffDef();
-  ui.bill = { cid:'', items:[], amount:'', pay:'微信', note:'', staff: keep, vFace:'', vCode:'', _at: 0 };
+  ui.bill = { cid:'', items:[], amount:'', pay:'微信', note:'', staff: keep, vFace:'', vCode:'', pay2:'', amt2:'', _at: 0 };
   render(); toast('清空了，重新开一单');
 }
 function setBillCust(v){
@@ -1883,7 +1883,7 @@ function billSwitchKeep(v){ closeModal(); applyBillCust(v); toast('项目留着�
 function billSwitchHold(v){
   holdPut(ui.bill);
   const keep = ui.bill.staff || staffDef();
-  ui.bill = { cid:'', items:[], amount:'', pay:'微信', note:'', staff: keep, vFace:'', vCode:'', _at: 0 };
+  ui.bill = { cid:'', items:[], amount:'', pay:'微信', note:'', staff: keep, vFace:'', vCode:'', pay2:'', amt2:'', _at: 0 };
   closeModal(); applyBillCust(v);
   toast('上一单挂起来了，收完这单再接');
 }
@@ -1927,7 +1927,31 @@ function removeCustom(n){
   updateBillSum();
 }
 /* ---------- 团购核销（抖音 / 美团） ---------- */
-function isVPay(p){ return VPAYS.indexOf(String(p || '')) >= 0; }
+/* 收款方式里叫「抖音核销 / 美团核销」；老账里存的是「抖音团购 / 美团团购」，名字换了也得认 */
+function vPayName(p){
+  const s = String(p || '').trim();
+  if (s === '抖音团购' || s === '抖音核销') return '抖音核销';
+  if (s === '美团团购' || s === '美团核销') return '美团核销';
+  return s;
+}
+function isVPay(p){ return VPAYS.indexOf(vPayName(p)) >= 0; }
+function payLabel(p){ return vPayName(p) || String(p || ''); }
+/* 账单上把核销那一笔的钱叫「核销补差」，免得跟平台结算的券面混在一起看 */
+function payK(p){ const n = payLabel(p) || '其他'; return isVPay(n) ? (n + '补差') : n; }
+/* 一单可能分两笔收（微信一半、现金一半）：pays 记每笔的方式和金额，都是真金白银，券面另算 */
+function orderPayParts(o){
+  if (o && Array.isArray(o.pays) && o.pays.length)
+    return o.pays.map(x => ({ k: payK(x.p), v: Number(x.amt) || 0 }));
+  return [{ k: payK(o && o.pay), v: Number((o && o.amount) || 0) }];
+}
+function orderPayText(o){
+  const ps = orderPayParts(o).filter(x => x.v > 0);
+  return ps.length > 1 ? ps.map(x => x.k + ' ¥' + x.v).join(' + ') : (ps[0] ? ps[0].k : payLabel(o && o.pay));
+}
+/* 这单用储值扣了多少（可能在某第二笔里） */
+function cardPartAmt(o){
+  return Math.round(orderPayParts(o).filter(x => x.k === '储值扣款').reduce((s,x) => s + x.v, 0) * 100) / 100;
+}
 function vFace(){ return Math.max(0, Math.round((Number(ui.bill.vFace) || 0) * 100) / 100); }
 function billGross(){ return (ui.bill.items || []).reduce((s,i) => s + Number(i.p||0), 0); }
 function vDiff(){
@@ -1936,7 +1960,9 @@ function vDiff(){
 }
 function setBillPay(p){
   ui.bill.pay = p;
-  /* 团购：实收按补差价重算；券面还没填就先空着 */
+  /* 第二笔不能跟第一笔同一个方式；一样就清掉 */
+  if (ui.bill.pay2 && payLabel(ui.bill.pay2) === payLabel(p)) { ui.bill.pay2 = ''; ui.bill.amt2 = ''; }
+  /* 核销：实收按补差价重算；券面还没填就先空着 */
   if (isVPay(p)) ui.bill.amount = vFace() > 0 ? String(vDiff()) : '';
   render();
 }
@@ -1954,14 +1980,47 @@ function fillVDiff(){
   updateBillSum();
   toast('实收按补差价填好了：¥' + money(vDiff()));
 }
+function pay2List(){ return PAYS.filter(p => !isVPay(p)); }
+function pay2Due(){ return isVPay(ui.bill.pay) ? vDiff() : billGross(); }
+function pay2Box(){
+  const b = ui.bill;
+  if (!b.pay2) return `<button class='btn ghost' style='margin-top:9px;font-size:12.5px;padding:9px 12px' onclick='startPay2()'>这笔钱分两笔收？（比如微信一半、现金一半）</button>`;
+  const a1 = Math.round((Number(b.amount) || 0) * 100) / 100, a2 = Math.round((Number(b.amt2) || 0) * 100) / 100;
+  const total = Math.round((a1 + a2) * 100) / 100, due = pay2Due(), gap = Math.round((due - total) * 100) / 100;
+  return `
+  <div style='margin-top:10px;padding:11px 13px;background:#f4f7f4;border:1px solid #dbe6db;border-radius:12px'>
+    <div style='display:flex;justify-content:space-between;align-items:center'>
+      <div style='font-size:12.5px;font-weight:700;color:#41693f'>第二笔怎么收</div>
+      <a onclick='cancelPay2()' style='font-size:11.5px;color:#8a8a8a;text-decoration:underline;cursor:pointer;padding:6px'>取消第二笔</a>
+    </div>
+    <div class='chips' style='margin-top:8px'>
+      ${pay2List().map(p => `<span class='chip ${b.pay2===p?'on':''}' onclick="setPay2('${p}')">${p}</span>`).join('')}
+    </div>
+    <input class='inp' id='billAmount2' type='number' inputmode='decimal' style='margin-top:8px'
+      placeholder='这第二笔收多少' value='${b.amt2 || ''}' oninput='ui.bill.amt2=this.value;updateBillSum()'>
+    <div style='margin-top:7px;font-size:12px;color:#41693f;line-height:1.8'>
+      第一笔 ${esc(b.pay || '未选')} ¥${money(a1)} ＋ 第二笔 ${esc(b.pay2)} ¥${money(a2)} ＝ <b>合计 ¥${money(total)}</b>
+      ${gap > 0.001 ? ('<br><span style="color:#c4707f">这单应收 ¥' + money(due) + '，还差 ¥' + money(gap) + '（不理也行，按实收记）</span>') : (gap < -0.001 ? ('<br><span style="color:#c4707f">比应收多 ¥' + money(-gap) + '</span>') : '<br><span style="color:#41693f">正好对上</span>')}
+    </div>
+  </div>`;
+}
+function startPay2(){
+  const cand = pay2List().filter(p => p !== payLabel(ui.bill.pay));
+  ui.bill.pay2 = cand[0] || '微信';
+  ui.bill.amt2 = '';
+  if (ui.bill.amount === '') ui.bill.amount = String(pay2Due());
+  render();
+}
+function cancelPay2(){ ui.bill.pay2 = ''; ui.bill.amt2 = ''; render(); }
+function setPay2(p){ ui.bill.pay2 = p; render(); }
 function voucherBox(){
   if (!isVPay(ui.bill.pay)) return '';
   const sum = billGross(), face = vFace(), diff = vDiff();
-  const plat = ui.bill.pay === '抖音团购' ? '抖音' : '美团';
+  const plat = vPayName(ui.bill.pay) === '抖音核销' ? '抖音' : '美团';
   return `
   <div style="margin-top:10px;padding:11px 13px;background:#eef4ff;border:1px solid #d8e3f7;border-radius:12px">
-    <div style="font-size:12.5px;font-weight:700;color:#3a5c9e">${esc(plat)}团购券核销</div>
-    <div style="font-size:11.5px;color:#54698f;line-height:1.7;margin-top:3px">客人在${esc(plat)}上买的券，券款由平台结算；这儿只收补的差价。券面填对，补差价会自动减。</div>
+    <div style="font-size:12.5px;font-weight:700;color:#3a5c9e">${esc(plat)}核销</div>
+    <div style="font-size:11.5px;color:#54698f;line-height:1.7;margin-top:3px">这单是客人在${esc(plat)}上买了券、到店核销来的。券款由${esc(plat)}结算，这里只收补的差价；账单会标成「${esc(plat)}核销」，对账按券面＋补差算。</div>
     <div class="row" style="margin-top:9px">
       <input class="inp" id="vFaceInp" type="number" inputmode="decimal" placeholder="券面额（如 39）" value="${ui.bill.vFace || ''}"
         oninput="onVFace(this.value)">
@@ -1982,9 +2041,11 @@ function updateBillSum(){
   const auto = cc ? cardOutSum(cc, ui.bill.items) : ui.bill.items.reduce((s,i) => s + Number(i.p||0), 0);
   const val = ui.bill.amount === '' ? auto : Number(ui.bill.amount)||0;
   const box = $('#billSum');
-  if (box) box.innerHTML = isVPay(ui.bill.pay)
-    ? `<span class="s1">项目原价合计</span><span class="s2">¥${money(auto)}</span>`
-    : `<span class="s1">合计应收</span><span class="s2">¥${money(val)}</span>`;
+  if (box) box.innerHTML = ui.bill.pay2
+    ? `<span class="s1">两笔合计实收</span><span class="s2">¥${money((Number(ui.bill.amount)||0) + (Number(ui.bill.amt2)||0))}</span>`
+    : (isVPay(ui.bill.pay)
+      ? `<span class="s1">项目原价合计</span><span class="s2">¥${money(auto)}</span>`
+      : `<span class="s1">合计应收</span><span class="s2">¥${money(val)}</span>`);
   const amt = $('#billAmount');
   if (amt && ui.bill.amount === '' && document.activeElement !== amt) amt.value = isVPay(ui.bill.pay) ? '' : (auto || '');
   const vd = $('#vDiffLine');
@@ -2071,7 +2132,7 @@ function viewBill(){
     <label class="lb">服务项目（可多选）</label>
     <div class="chips" id="billItems">${chipsHTML()}</div>
     <div class="hr"></div>
-    <label class="lb">实收金额</label>
+    <label class="lb">${ui.bill.pay2 ? '第一笔实收' : '实收金额'}</label>
     <input class="inp" id="billAmount" type="number" inputmode="decimal"
       placeholder="不填则按项目自动合计" value="${ui.bill.amount}"
       oninput="ui.bill.amount=this.value;updateBillSum()">
@@ -2089,7 +2150,7 @@ function viewBill(){
     <div class="chips">
       ${PAYS.filter(p => p !== '储值扣款').map(p => `<span class="chip ${ui.bill.pay===p?'on':''}" onclick="setBillPay('${p}')">${p}</span>`).join('')}
     </div>
-    ${voucherBox()}
+    ${voucherBox()}${pay2Box()}
     <label class="lb">备注</label>
     <input class="inp" placeholder="如：加了两个钻、下次想做法式" value="${esc(ui.bill.note)}"
       oninput="ui.bill.note=this.value">
@@ -2148,6 +2209,9 @@ function submitBill(){
   /* 团购单：实收默认就是补差价（原价 - 券面） */
   const vp = isVPay(b.pay) ? Math.max(0, Math.round((Number(b.vFace) || 0) * 100) / 100) : 0;
   let amount = b.amount === '' ? (vp ? Math.max(0, auto - vp) : auto) : Number(b.amount)||0;
+  /* 第二笔（可选）：微信一半、现金一半这种，两笔加一起才是这单实收 */
+  const second = b.pay2 ? Math.max(0, Math.round((Number(b.amt2) || 0) * 100) / 100) : 0;
+  let cashTotal = Math.round((amount + second) * 100) / 100;
   const useCard = b.useCard ? (db.cards || []).filter(k => k.id === b.useCard)[0] : null;
   if (b.useCard && !useCard) { toast('这张卡找不到了'); return; }
   if (useCard && Number(useCard.left) <= 0) { toast('这张卡已经用完了'); return; }
@@ -2157,17 +2221,19 @@ function submitBill(){
     amount = (b.amount === '' || b.amount === undefined || b.amount === null) ? out : (Number(b.amount) || 0);
     if (amount < 0) amount = 0;
   }
-  if (!b.items.length && !amount && !useCard) { toast('选个服务项目或填金额'); return; }
-  if (!useCard && amount <= 0 && !vp) { toast('金额要大于0'); return; }
+  cashTotal = Math.round((amount + second) * 100) / 100;
+  if (b.pay2 && !(second > 0)) { toast('第二笔金额还没填'); return; }
+  if (!b.items.length && !cashTotal && !useCard) { toast('选个服务项目或填金额'); return; }
+  if (!useCard && cashTotal <= 0 && !vp) { toast('金额要大于0'); return; }
 
   /* 手快连点两下「收款」不会记成两单；但两个人同时给一位客人做、各结各的单是正常的，所以带上「谁做的」 */
   const sig = b.items.map(i => (i && i.n) || '').sort().join('+');
   const meStaff = b.staff || staffList()[0] || '老板娘';
-  const dup = (db.orders || []).slice(-3).reverse().find(o => o && o.cid === b.cid && Number(o.amount) === Number(amount)
+  const dup = (db.orders || []).slice(-3).reverse().find(o => o && o.cid === b.cid && Number(o.amount) === Number(cashTotal)
     && o.date === TODAY() && (Number(o.at)||0) && Date.now() - Number(o.at) < 8000
     && (o.staff || '') === meStaff
     && (o.items || []).map(i => (i && i.n) || '').sort().join('+') === sig);
-  if (dup && !useCard) { toast('这一单刚记过（' + money(amount) + ' 元），别重复收款'); return; }
+  if (dup && !useCard) { toast('这一单刚记过（' + money(cashTotal) + ' 元），别重复收款'); return; }
 
   let c = null;
   if (b.cid === 'new') {
@@ -2182,13 +2248,15 @@ function submitBill(){
     if (!c) { toast('客户不存在'); return; }
   }
 
-  if (b.pay === '储值扣款') {
-    if ((c.balance||0) < amount) { toast('储值余额不足（剩 ' + money(c.balance) + '）'); return; }
-    c.balance = Math.round(((c.balance||0) - amount) * 100) / 100;
+  /* 储值不管记在第一笔还是第二笔，都从余额里扣 */
+  const keepAmt = Math.round(((b.pay === '储值扣款' ? amount : 0) + (b.pay2 === '储值扣款' ? second : 0)) * 100) / 100;
+  if (keepAmt > 0) {
+    if ((c.balance||0) < keepAmt) { toast('储值余额不足（剩 ' + money(c.balance) + '）'); return; }
+    c.balance = Math.round(((c.balance||0) - keepAmt) * 100) / 100;
   }
 
   const t = TODAY();
-  const dealTotal = Math.round((amount + vp) * 100) / 100;   /* 团购单的消费额＝券面＋补差 */
+  const dealTotal = Math.round((cashTotal + vp) * 100) / 100;   /* 团购单的消费额＝券面＋补差 */
   if (!c.firstVisit) c.firstVisit = t;
   c.lastVisit = t;
   c.visits = (c.visits||0) + 1;
@@ -2201,7 +2269,7 @@ function submitBill(){
     const who = db.customers.find(x => x.id === c.refBy);
     if (who){
       who.refDeals = (Number(who.refDeals) || 0) + 1;
-      who.refMoney = Math.round(((Number(who.refMoney) || 0) + amount) * 100) / 100;
+      who.refMoney = Math.round(((Number(who.refMoney) || 0) + cashTotal) * 100) / 100;
     }
   }
   if (b.card) c.lastCard = b.card;
@@ -2209,7 +2277,8 @@ function submitBill(){
   const itemsNow = b.items.slice();
   db.orders.push({
     id: oid, cid: c.id, name: c.name, phone: c.phone || '',
-    date: t, items: itemsNow, amount, pay: useCard ? (amount > 0 ? (b.pay || '微信') : '次卡扣') : b.pay, note: b.note || '',
+    date: t, items: itemsNow, amount: cashTotal, pay: useCard ? (cashTotal > 0 ? (b.pay || '微信') : '次卡扣') : b.pay, note: b.note || '',
+    pays: (b.pay2 && second > 0) ? [{ p: b.pay, amt: Math.round(amount * 100) / 100 }, { p: b.pay2, amt: second }].filter(x => x.amt > 0) : undefined,
     cardUsed: useCard ? (useCard.name || '次卡') : '',
     staff: b.staff || staffDef() || '老板娘', card: b.card || '',
     voucher: (vp > 0 || isVPay(b.pay)) ? { p: b.pay, face: vp, code: String(b.vCode || '').trim() } : undefined,
@@ -2240,12 +2309,12 @@ function submitBill(){
   /* 谁做的这一单留在原地：两个人轮流开单，不该每单都被记成老板娘 */
   const keepStaff = b.staff || staffDef() || '老板娘';
   /* 同一位客人常常要开两张、三张单（两个人同时做，各结各的）：客户留着，只清项目和钱 */
-  ui.bill = { cid: (b.cid === 'new' ? c.id : b.cid), items:[], amount:'', pay:'微信', note:'', staff: keepStaff, vFace:'', vCode:'', _at: 0 };
+  ui.bill = { cid: (b.cid === 'new' ? c.id : b.cid), items:[], amount:'', pay:'微信', note:'', staff: keepStaff, vFace:'', vCode:'', pay2:'', amt2:'', _at: 0 };
   toast(useCard
-    ? ('用卡扣了 1 次，' + (useCard.name||'次卡') + ' 还剩 ' + cardLeftAfter + ' 次' + (amount > 0 ? '；另外收了 ¥' + money(amount) : '，这单不用再收钱'))
+    ? ('用卡扣了 1 次，' + (useCard.name||'次卡') + ' 还剩 ' + cardLeftAfter + ' 次' + (cashTotal > 0 ? '；另外收了 ¥' + money(cashTotal) : '，这单不用再收钱'))
     : (isVPay(b.pay)
-        ? ('已记一单：' + b.pay + ' 核销 ¥' + money(vp) + (amount > 0 ? '，补差价收 ¥' + money(amount) : '，这单不用再收钱'))
-        : ('已收款 ¥' + money(amount))));
+        ? ('已记一单：' + payLabel(b.pay) + ' 券面 ¥' + money(vp) + (cashTotal > 0 ? '，补差价收 ¥' + money(cashTotal) : '，这单不用再收钱'))
+        : ('已收款 ¥' + money(cashTotal) + (b.pay2 ? '（' + payLabel(b.pay) + ' ¥' + money(amount) + ' ＋ ' + payLabel(b.pay2) + ' ¥' + money(second) + '）' : ''))));
   go('today');
 }
 
@@ -2294,7 +2363,7 @@ function openEditOrder(oid){
       <input class="inp" id="o_amount" type="number" inputmode="decimal" value="${Number(o.amount)||0}" oninput="editDiff()">
       <div class="hint" id="o_diff" style="margin-top:-4px"></div>
       <label class="lb">怎么收的</label>
-      <select class="inp" id="o_pay">${PAYS.map(p=>`<option${p===o.pay?' selected':''}>${p}</option>`).join('')}</select>
+      <select class="inp" id="o_pay">${PAYS.map(p=>`<option${p===payLabel(o.pay)?' selected':''}>${p}</option>`).join('')}</select>
       <label class="lb">备注</label>
       <input class="inp" id="o_note" value="${esc(o.note||'')}" placeholder="可不填">
       <button class="btn" style="margin-top:14px" onclick="saveOrder('${o.id}')">保存</button>
@@ -2425,6 +2494,8 @@ function saveOrder(oid){
   o.items = items;
   const cardFix = syncCardsForOrder(o, items);
   o.pay = ($('#o_pay')||{}).value || o.pay;
+  /* 这单重新记过一遍了，旧的分笔作废，免得跟新金额打架 */
+  if (o.pays) delete o.pays;
   o.note = ($('#o_note')||{}).value || '';
   if (c) {
     if (amt !== old) c.totalSpent = Math.round(((c.totalSpent||0) - old + amt) * 100) / 100;
@@ -4652,7 +4723,7 @@ function viewReport(){
   const gross = rev * rate;
   const profit = gross - fixed;
   const pay = {};
-  mOrders.forEach(o => { pay[o.pay||'其他'] = (pay[o.pay||'其他']||0) + Number(o.amount||0); });
+  mOrders.forEach(o => { orderPayParts(o).forEach(x => { pay[x.k] = (pay[x.k]||0) + x.v; }); });
   const payRows = Object.keys(pay).length ? Object.entries(pay).map(([k,v]) =>
     `<div class="kv"><span class="k">${esc(k)}</span><b>¥${money(v)}</b></div>`).join('') : '<div class="empty">本月还没有订单</div>';
 
@@ -5324,7 +5395,7 @@ function ledgerCalc(){
       if (!a.first || date < a.first) a.first = date;
       if (!a.last || date > a.last) a.last = date;
     }
-    if (o.pay === '储值扣款' && isFinite(amt)) a.bal -= amt;
+    if (cardPartAmt(o) > 0) a.bal -= cardPartAmt(o);
   });
   (db.recharges||[]).forEach(r => {
     const a = get(r.cid);
@@ -5440,7 +5511,7 @@ function recomputeCust(){
       if (!a.first || o.date < a.first) a.first = o.date;
       if (!a.last || o.date > a.last) a.last = o.date;
     }
-    if (o.pay === '储值扣款') a.bal -= Number(o.amount) || 0;
+    if (cardPartAmt(o) > 0) a.bal -= cardPartAmt(o);
   });
   (db.recharges||[]).forEach(r => {
     const a = get(r.cid);
@@ -5593,7 +5664,7 @@ function exportCSV(){
   const head = ['日期','客户','手机','项目','金额','收款方式','备注'];
   const rows = db.orders.slice().sort((a,b)=>a.date.localeCompare(b.date)).map(o => [
     o.date, o.name, o.phone||'', (o.items||[]).map(i=>i.n+'('+i.p+')').join(' / '),
-    o.amount, o.pay||'', (o.note||'').replace(/,/g,'，')
+    o.amount, orderPayText(o), (o.note||'').replace(/,/g,'，')
   ]);
   const csv = '\ufeff' + [head].concat(rows).map(r => r.join(',')).join('\n');
   download('野田美甲-订单-' + TODAY() + '.csv', csv, 'text/csv;charset=utf-8');
@@ -7075,7 +7146,7 @@ function viewToday(){
   const doneRows = myOrders.length ? myOrders.map(function(o){
     const items = (o.items || []).map(function(x){ return x.n; }).filter(Boolean).join('、') || '服务';
     return '<div class="item"><div class="av" style="background:#f1f8f3;color:#3f7a52;font-size:11px">好</div>'
-      + '<div class="mid"><div class="n1">' + esc(o.name || '客人') + '</div><div class="n2">' + esc(items) + (o.pay ? ' · ' + esc(o.pay) : '') + '</div></div>'
+      + '<div class="mid"><div class="n1">' + esc(o.name || '客人') + '</div><div class="n2">' + esc(items) + (o.pay ? ' · ' + esc(orderPayText(o)) : '') + '</div></div>'
       + '<div style="font-size:13px;font-weight:700;color:#3d3237;white-space:nowrap">¥' + money(o.amount) + '</div>'
       + '<button class="btn mini ghost" style="white-space:nowrap;margin-left:8px" onclick="staffEditOrder(\'' + o.id + '\')">改</button></div>';
   }).join('') : '';
@@ -7161,7 +7232,7 @@ function staffSwitchWho(){
   if (!other.length) { toast('店里只登记了一个人'); return; }
   if (!confirm('换 ' + other.join(' / ') + ' 用这台手机？')) return;
   try { if (typeof billHas === 'function' && typeof holdPut === 'function' && ui.bill && billHas(ui.bill)) holdPut(ui.bill); } catch(e){}
-  ui.bill = { cid:'', items:[], amount:'', pay:'微信', note:'', staff: (other[0] || ''), vFace:'', vCode:'', _at: 0 };
+  ui.bill = { cid:'', items:[], amount:'', pay:'微信', note:'', staff: (other[0] || ''), vFace:'', vCode:'', pay2:'', amt2:'', _at: 0 };
   setStaffWho(other[0] || '');
   toast('已换成 ' + (other[0] || '') );
   location.reload();
