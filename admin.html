@@ -321,7 +321,7 @@ function parseD(s){ const a = String(s).split('-').map(Number); return new Date(
 function addDays(s, n){ const d = parseD(s); d.setDate(d.getDate()+n); return dstr(d); }
 function diffDays(a, b){ return Math.round((parseD(b) - parseD(a)) / 86400000); }
 function TODAY(){ return dstr(new Date()); }
-function money(n){ n = Number(n)||0; return (Math.round(n*10)/10).toLocaleString('zh-CN'); }
+function money(n){ n = Number(n)||0; return (Math.round(n*100)/100).toLocaleString('zh-CN', { minimumFractionDigits:0, maximumFractionDigits:2 }); }
 // 一笔钱算哪一类：定金 / 学费 / 退款（退款要记清退的是哪一类，不然学费会算成负数）
 function payKind(p){
   if (p.type === '退款') return p.from === '定金' ? 'refDep' : 'refFee';
@@ -1061,6 +1061,8 @@ function viewToday(){
   const stuPace = needStu ? Math.max(1, Math.floor(daysLeft / needStu)) : 0;
   const pctNail = Math.max(0, Math.min(100, mRev / 50000 * 100));
   const pctTrain = Math.max(0, Math.min(100 - pctNail, mFee2 / 50000 * 100));
+  const trialMissed = (db.leads || []).filter(l => l.stage === '试听' && l.trialDate && l.trialDate < t && l.trialDate >= addDays(t, -14))
+    .sort((a,b) => String(a.trialDate).localeCompare(String(b.trialDate))).slice(0, 3);
   const followLeads = (db.leads || []).filter(l => l.stage !== '成交' && l.stage !== '搁置' && (!l.followDate || l.followDate <= t))
     .sort((a,b) => String(a.followDate||'').localeCompare(String(b.followDate||''))).slice(0, 3);
 
@@ -1291,6 +1293,26 @@ function viewToday(){
     <button class="btn ghost mini" style="width:100%;margin-bottom:4px" onclick="addLead()">把小红书上问过的人记进来</button>
   </div>`}
 
+
+  ${trialMissed.length ? `
+  <div class="h2">试听过，还没回音 <span class="more" onclick="go('train')">招生全表 ›</span></div>
+  <div class="card">
+    ${trialMissed.map(l => {
+      const gap = Math.round((parseD(t) - parseD(l.trialDate)) / 86400000);
+      return `
+    <div class="item" style="flex-wrap:wrap">
+      <div class="av" style="background:#fdf2e6;color:#b07a3c">${esc((l.name||'?').slice(0,1))}</div>
+      <div class="mid" style="flex:1;min-width:0">
+        <div class="n1">${esc(l.name)} <span style="font-size:11px;font-weight:400;color:var(--muted)">约的 ${esc(String(l.trialDate).slice(5))}</span></div>
+        <div class="n2">过了 ${gap} 天：来没来、报不报，都还没落笔</div>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center;justify-content:flex-end;width:100%;margin-top:7px">
+        <span class="tag warn" style="cursor:pointer;white-space:nowrap" onclick="openTrial('${l.id}')">没来，另约</span>
+        <button class="btn mini" style="background:#7a63c9;color:#fff;white-space:nowrap" onclick="openConvert('${l.id}')">来过了，谈报名</button>
+      </div>
+    </div>`}).join('')}
+    <div class="hint">试听那天过了还没动静，转化率就是从这里漏的。当天晚上问一句"今天手感怎么样"，比过一周再问有用得多。</div>
+  </div>` : ''}
   <div class="h2">今天发什么 <span class="more" onclick="openContent()">全部主题 ›</span></div>
   <div class="card">
     ${streak >= 2 ? `<div style="margin-bottom:10px;padding:10px 12px;background:#fdeef1;border:1px solid #f5d3dc;border-radius:11px;font-size:11.5px;line-height:1.8;color:#9d3d55">
@@ -2153,21 +2175,35 @@ function doRecharge(id){
 
 /* ========== 退卡：客人不做了，把没花完的钱退回去 ==========
    规矩：赠送的部分不退，只退她自己掏的本金；退完余额、累计实充、报表三处一起变 */
-function refundCap(c){
-  const bal = Number(c.balance) || 0;
-  const rt = Number(c.rechargeTotal) || 0;
-  const done = (db.recharges || []).filter(r => r.cid === c.id && (r.type === '退卡' || Number(r.amount||0) < 0))
-    .reduce((n,r) => n + Math.abs(Number(r.amount)||0), 0);
-  return Math.max(0, Math.min(bal, Math.round((rt - done) * 100) / 100));
+/* 她充过几次（只算充钱那几条） */
+function topupsOf(c){
+  return (db.recharges || []).filter(r => r && r.cid === c.id && Number(r.amount||0) > 0);
 }
+function refundsOf(c){
+  return (db.recharges || []).filter(r => r && r.cid === c.id && (r.type === '退卡' || Number(r.amount||0) < 0));
+}
+/* 这张卡里现在还剩多少本金、多少是送的。
+   她花掉的钱，按当初充值「本金 : 赠送」的比例摊到两边——不是先把本金花光、也不是先花赠送。 */
+function cardWallet(c){
+  const bal = Math.max(0, Number(c.balance) || 0);
+  const paid = topupsOf(c).reduce((n,r) => n + Number(r.amount||0), 0);
+  const bonus = topupsOf(c).reduce((n,r) => n + Number(r.bonus||0), 0);
+  const refSum = refundsOf(c).reduce((n,r) => n + Math.abs(Number(r.amount)||0), 0);
+  const spent = Math.max(0, Math.round((paid + bonus - bal - refSum) * 100) / 100);
+  const ratio = (paid + bonus) > 0 ? paid / (paid + bonus) : 1;
+  const pSpent = Math.round(spent * ratio * 100) / 100;
+  /* 以前退过的：新记录写了 principal 就按它算，老记录没写就当全是本金（那时候系统只会退本金） */
+  const pOut = refundsOf(c).reduce((n,r) => n + (r.principal !== undefined ? Number(r.principal)||0 : Math.abs(Number(r.amount)||0)), 0);
+  const pCap = Math.max(0, Math.round((paid - pOut - pSpent) * 100) / 100);
+  const pLeft = Math.round(Math.min(bal, pCap) * 100) / 100;
+  const bLeft = Math.round(Math.max(0, bal - pLeft) * 100) / 100;
+  return { bal, paid, bonus, refSum, spent, ratio, pSpent, pOut, pCap, pLeft, bLeft };
+}
+function refundCap(c){ return cardWallet(c).pLeft; }
 function openRefundCard(id){
   const c = db.customers.find(x => x.id === id);
   if (!c) return;
-  const bal = Number(c.balance) || 0;
-  const topup = (db.recharges || []).filter(r => r.cid === c.id && Number(r.amount||0) > 0);
-  const paid = topup.reduce((n,r) => n + Number(r.amount||0), 0);
-  const bonus = topup.reduce((n,r) => n + Number(r.bonus||0), 0);
-  const cap = refundCap(c);
+  const w = cardWallet(c);
   $('#modal').innerHTML = `
   <div class="modal" onclick="if(event.target===this)closeModal()">
     <div class="sheet">
@@ -2175,17 +2211,43 @@ function openRefundCard(id){
         <div style="font-size:17px;font-weight:600">给 ${esc(c.name)} 退卡</div>
         <div class="x" onclick="closeModal()">✕</div>
       </div>
-      <div class="kv"><span class="k">现在余额</span><b>¥${money(bal)}</b></div>
-      <div class="kv"><span class="k">她一共充过</span><b>¥${money(paid)}${bonus ? ' <span style="color:var(--muted);font-weight:400">（另送 ' + money(bonus) + '）</span>' : ''}</b></div>
-      <div class="kv"><span class="k">最多能退（赠送不退）</span><b style="color:#b5566f">¥${money(cap)}</b></div>
+      <div class="kv"><span class="k">现在余额</span><b>¥${money(w.bal)}</b></div>
+      <div class="kv"><span class="k">她一共充过</span><b>¥${money(w.paid)}${w.bonus ? ' <span style="color:var(--muted);font-weight:400">（另送 ' + money(w.bonus) + '）</span>' : ''}</b></div>
+      ${w.spent ? `<div class="kv"><span class="k">已经花掉 · 其中本金</span><b>¥${money(w.spent)} <span style="color:var(--muted);font-weight:400">本金 ${money(w.pSpent)} / 送的 ${money(Math.round((w.spent - w.pSpent)*100)/100)}</span></b></div>` : ''}
+      <div class="kv"><span class="k">本金还剩</span><b>¥${money(w.pCap)}</b></div>
+      <div class="kv"><span class="k">最多能退（送的 ${money(w.bLeft)} 不退）</span><b style="color:#b5566f">¥${money(w.pLeft)}</b></div>
       <label class="lb">这次退她多少</label>
-      <input class="inp" id="rf_amt" type="number" inputmode="decimal" value="${cap}">
+      <input class="inp" id="rf_amt" type="number" inputmode="decimal" value="${w.pLeft}" oninput="refundWarn('${c.id}')">
+      <div class="hint" id="rf_warn" style="margin-top:-4px"></div>
       <label class="lb">备注（为什么退、退到哪）</label>
       <input class="inp" id="rf_note" placeholder="如：不做了，微信退回">
       <button class="btn" style="margin-top:16px;background:#b5566f" onclick="refundCard('${c.id}')">确认退这笔钱</button>
-      <div class="hint">退卡只退她实充的本金，充值时送的金额不退。退了以后余额、累计充值和报表里的「本月退卡」会一起改，不用再手改数字。</div>
+      <div class="hint">退卡只退她实充的本金；充值时送的金额不退。她花掉的钱按「本金 : 赠送」的比例摊，所以本金会跟着消费一点点减少。退了以后余额、累计实充和报表里的「本月退卡」会一起改，不用再手改数字。</div>
     </div>
   </div>`;
+  refundWarn(id);
+}
+/* 一边输入一边告诉她：超余额、超本金，当场点明「其中多少是送的」 */
+function refundWarn(id){
+  const c = db.customers.find(x => x.id === id);
+  const el = $('#rf_warn');
+  if (!c || !el) return;
+  const w = cardWallet(c);
+  const amt = Math.round((Number(($('#rf_amt')||{}).value) || 0) * 100) / 100;
+  if (!(amt > 0)) { el.innerHTML = ''; return; }
+  if (amt > w.bal + 0.001) {
+    el.innerHTML = '余额只有 ¥' + money(w.bal) + '，退不了这么多';
+    el.style.color = '#b5566f';
+    return;
+  }
+  if (amt > w.pLeft + 0.001) {
+    const over = Math.round((amt - w.pLeft) * 100) / 100;
+    el.innerHTML = '这里面有 ¥' + money(over) + ' 是送的——送的不能退成现金，最多退 ¥' + money(w.pLeft) + '（本金剩这么多）';
+    el.style.color = '#b4623f';
+    return;
+  }
+  el.innerHTML = '这是本金，可以退。' + (w.bLeft ? '退完卡里还剩 ¥' + money(Math.round((w.bal - amt)*100)/100) + '（送的，她还能来花掉）' : '退完这张卡就清了。');
+  el.style.color = '#8a7f85';
 }
 function refundCard(id){
   const c = db.customers.find(x => x.id === id);
@@ -2193,15 +2255,15 @@ function refundCard(id){
   const amt = Math.round((Number(($('#rf_amt')||{}).value) || 0) * 100) / 100;
   if (!(amt > 0)) { toast('填一下退多少'); return; }
   if (amt > (Number(c.balance)||0) + 0.001) { toast('退的比余额还多（余额 ' + money(c.balance||0) + '）'); return; }
-  const cap = refundCap(c);
-  if (amt > cap + 0.001) { toast('赠送的不退，最多退 ' + money(cap)); return; }
+  const w = cardWallet(c);
+  if (amt > w.pLeft + 0.001) { toast('送的 ' + money(w.bLeft) + ' 不退，最多退 ' + money(w.pLeft)); return; }
   c.balance = Math.round(((Number(c.balance)||0) - amt) * 100) / 100;
   c.rechargeTotal = Math.max(0, Math.round(((Number(c.rechargeTotal)||0) - amt) * 100) / 100);
   db.recharges = db.recharges || [];
   db.recharges.push({ id: uid(), cid: c.id, name: c.name, date: TODAY(), type: '退卡',
-    amount: -amt, bonus: 0, note: ($('#rf_note').value || '').trim() });
+    amount: -amt, bonus: 0, bonusOut: 0, principal: amt, note: ($('#rf_note').value || '').trim() });
   saveDB(); closeModal(); render();
-  toast('已退 ' + money(amt) + '，余额 ' + money(c.balance));
+  toast('已退 ' + money(amt) + '（本金），卡里还剩 ' + money(c.balance) + (c.balance > 0 ? '，是送的，她还能来花' : ''));
 }
 
 /* ========== 次卡：卖出去几次，来一次扣一次 ========== */
@@ -5160,6 +5222,11 @@ function viewReport(){
   const mRefCardList = allRec.filter(r => r.type === '退卡' || Number(r.amount||0) < 0);
   const mRefCardSum = mRefCardList.reduce((s,r) => s + Math.abs(Number(r.amount||0)), 0);
   const mRefCardPeople = new Set(mRefCardList.map(r => r.cid)).size;
+  /* 退出去的钱里，有多少是「送的」被退成了现金（按规矩应该是 0，有数就是记错了） */
+  const mRefCardBonus = mRefCardList.reduce((s,r) => s + Math.max(0, Number(r.bonusOut||0)), 0);
+  /* 充卡净额：这个月新充进来 - 这个月退出去的本金。预收款到底多了还是少了，看这一个数 */
+  const mRecNet = Math.round((mRecSum - mRefCardSum) * 100) / 100;
+  const balPrincipal = db.customers.reduce((s,c) => s + cardWallet(c).pCap, 0);
 
   const balTotal = db.customers.reduce((s,c)=>s + (Number(c.balance)||0), 0);
   const due = dueList().length;
@@ -5345,9 +5412,11 @@ function viewReport(){
     <div class="kv"><span class="k">本月保本流水</span><b>¥${money(need)}</b></div>
     <div class="kv"><span class="k">当前进度</span><b style="color:${rev>=need?'var(--green)':'var(--amber)'}">${need?Math.round(rev/need*100):0}%</b></div>
     <div class="kv"><span class="k">5万目标还差</span><b>¥${money(Math.max(0,50000-rev))}</b></div>
-    <div class="kv"><span class="k">储值余额合计（你的负债）</span><b>¥${money(balTotal)}</b></div>
+    <div class="kv"><span class="k">储值余额合计（你的负债）</span><b>¥${money(balTotal)} <span style="color:var(--muted);font-weight:400">其中本金 ${money(balPrincipal)}</span></b></div>
     <div class="kv"><span class="k">本月新充卡（${mRecPeople}人，预收款）</span><b style="color:var(--green)">¥${money(mRecSum)}</b></div>
     ${mRefCardSum ? `<div class="kv"><span class="k">本月退卡（${mRefCardPeople}人，退的是以前充的钱）</span><b style="color:#c4707f">-¥${money(mRefCardSum)}</b></div>` : ''}
+    ${(mRecSum || mRefCardSum) ? `<div class="kv"><span class="k">本月充卡净额（新充 − 退本金）</span><b style="color:${mRecNet >= 0 ? 'var(--green)' : '#c4707f'}">${mRecNet >= 0 ? '+' : '−'}¥${money(Math.abs(mRecNet))}</b></div>` : ''}
+    ${mRefCardBonus ? `<div class="kv"><span class="k" style="color:#b4623f">注意：本月退的钱里有 ¥${money(mRefCardBonus)} 是送的</span><b style="color:#b4623f">按理不该退</b></div>` : ''}
     <div class="kv"><span class="k">本月美甲师提成（按流水 ${Math.round((Number(db.settings.commission)||0)*100)}%）</span><b>¥${money(rev*(Number(db.settings.commission)||0))}</b></div>
     <div class="kv"><span class="k">该催的客人</span><b>${due} 人</b></div>
   </div>
@@ -5528,6 +5597,7 @@ function viewReport(){
 
   <div class="h2">账本自检</div>
   ${ledgerBar()}
+  ${dupSoftBar()}
 
   <div class="h2">数据备份</div>
   <div class="card">
@@ -5929,26 +5999,137 @@ function ledgerFixDup(){
   if (!confirm('把 ' + r.dupIds.length + ' 组重复的单各留一张，多出来的先进「刚删掉的单」（7 天内都能救）。要继续吗？')) return;
   const seen = {};
   const keep = [];
+  const hitCid = {};
   let moved = 0;
   (db.orders||[]).forEach(o => {
     if (o.id && seen[o.id]) {
       db.trash.unshift({ o: JSON.parse(JSON.stringify(o)), at: Date.now(), who: o.name || '' });
+      if (o.cid) hitCid[o.cid] = 1;
       moved++;
     } else { if (o.id) seen[o.id] = 1; keep.push(o); }
   });
   db.trash = trashLive();
   if (db.trash.length > TRASH_MAX) db.trash.length = TRASH_MAX;
   db.orders = keep;
+  /* 挪走的单还得从客人的次数/累计里扣掉（recomputeCust 只涨不跌，会留个虚高的数字） */
+  recountCustExact(Object.keys(hitCid));
   recomputeCust(); saveDB(); render();
   toast('清掉 ' + moved + ' 张重复单，进「刚删掉的单」了');
+}
+/* 两台手机各记一遍：单号不一样，所以上面「单号重复」那一条根本查不出来。
+   真正的特征是「同一个人 + 同一天 + 同一个价」——这才是让当月营业额虚高的那种。
+   只问不猜：她说「就是两单」（带了朋友、一人做一双）就记下来，以后不再提。 */
+function dupSoft(){
+  const ack = (db.settings && db.settings.dupAck) || {};
+  const map = {};
+  (db.orders || []).forEach(o => {
+    const amt = Number(o && o.amount);
+    if (!o || !o.cid || !o.date || !isFinite(amt) || amt <= 0) return;
+    const k = o.cid + '|' + String(o.date).slice(0, 10) + '|' + Math.round(amt * 100);
+    (map[k] = map[k] || []).push(o);
+  });
+  const out = [];
+  Object.keys(map).forEach(k => {
+    const g = map[k];
+    if (g.length < 2 || ack[k]) return;
+    g.sort((a, b) => String((a && a.id) || '').localeCompare(String((b && b.id) || '')));
+    const c = (db.customers || []).filter(x => x.id === g[0].cid)[0];
+    out.push({ k: k, list: g, name: (c && c.name) || g[0].name || '没写名字',
+               date: String(g[0].date).slice(5), amt: Number(g[0].amount) });
+  });
+  out.sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  return out;
+}
+function dupSoftKeep(k){
+  db.settings = db.settings || {};
+  db.settings.dupAck = db.settings.dupAck || {};
+  db.settings.dupAck[k] = TODAY();
+  saveDB(); render(); toast('记下了，这一组以后不再提');
+}
+function dupSoftDrop(k){
+  const g = dupSoft().filter(x => x.k === k)[0];
+  if (!g) { toast('这一组已经不在了'); return; }
+  const keepId = g.list[0].id;
+  const drop = {};
+  g.list.forEach(o => { if (o.id !== keepId) drop[o.id] = 1; });
+  if (!confirm('留最早那张，其余 ' + (g.list.length - 1) + ' 张挪进「刚删掉的单」（7 天内都能救）。继续？')) return;
+  db.trash = Array.isArray(db.trash) ? db.trash : [];
+  let moved = 0;
+  const affected = {};
+  g.list.forEach(o => { if (o.cid) affected[o.cid] = 1; });
+  db.orders = (db.orders || []).filter(o => {
+    if (o && o.id && drop[o.id]) {
+      db.trash.unshift({ o: JSON.parse(JSON.stringify(o)), at: Date.now(), who: o.name || '' });
+      moved++; return false;
+    }
+    return true;
+  });
+  db.trash = trashLive(); if (db.trash.length > TRASH_MAX) db.trash.length = TRASH_MAX;
+  recountCustExact(Object.keys(affected)); saveDB(); render();
+  toast('挪走 ' + moved + ' 张，进「刚删掉的单」了');
+}
+/* 挪走一张单以后，客人的次数/累计必须跟着降下来。
+   recomputeCust 用的是「只许涨不许跌」，防止合并不全时把数字吃掉；
+   但这里是明确的「这张不该算」，得按剩下的单精确重算，否则钱对了、客人档案还虚着。 */
+function recountCustExact(ids){
+  const want = {}; (ids || []).forEach(i => want[i] = 1);
+  const agg = {};
+  const get = id => agg[id] || (agg[id] = { visits:0, spent:0, first:'', last:'', bal:0, rc:0 });
+  (db.orders || []).forEach(o => {
+    const a = get(o.cid);
+    const amt = Number(o.amount) || 0;
+    a.visits++; a.spent += amt;
+    const d = String(o.date || '');
+    if (/^\d{4}-\d{2}-\d{2}$/.test(d)) {
+      if (!a.first || d < a.first) a.first = d;
+      if (!a.last || d > a.last) a.last = d;
+    }
+    if (o.pay === '储值扣款') a.bal -= amt;
+  });
+  (db.recharges || []).forEach(r => {
+    const a = get(r.cid);
+    a.bal += (Number(r.amount) || 0) + (Number(r.bonus) || 0);
+    a.rc += Number(r.amount) || 0;
+  });
+  const cyc = Number(db.settings && db.settings.cycleDays) || 35;
+  (db.customers || []).forEach(c => {
+    if (!want[c.id]) return;
+    const a = agg[c.id];
+    c.visits = a ? a.visits : 0;
+    c.totalSpent = a ? Math.round(a.spent * 100) / 100 : 0;
+    if (a && a.first) c.firstVisit = a.first;
+    if (a && a.last) { c.lastVisit = a.last; c.nextDue = addDays(a.last, cyc); }
+    if (a && a.rc > 0) {
+      c.balance = Math.round(a.bal * 100) / 100;
+      c.rechargeTotal = Math.round(a.rc * 100) / 100;
+    }
+  });
+}
+function dupSoftBar(){
+  const gs = dupSoft();
+  if (!gs.length) return '';
+  return `<div class="card" style="background:#fffaf2;border:1px solid #f0dcb8">
+    <div style="font-size:13px;font-weight:700;color:#9a6a1e">${gs.length} 组像是同一单收了两遍</div>
+    <div style="font-size:11.5px;line-height:1.8;color:#8a7350;margin-top:3px">同一个人、同一天、同一个价。两台手机各记了一次就是这样——两边的单号不一样，上面「单号重复」查不出来，但这个月的营业额会虚高。真要是两单（她带了朋友、一人做一双），说一声就不再提。</div>
+    ${gs.slice(0, 5).map(g => `<div style="margin-top:9px;padding-top:9px;border-top:1px dashed #f0e0c6">
+      <div style="font-size:12.5px;font-weight:700;color:#6b5c45;line-height:1.6">${esc(g.name)} · ${esc(g.date)} · ¥${money(g.amt)} ×${g.list.length}</div>
+      <div style="font-size:11px;line-height:1.7;color:#9a8a70;margin-top:2px">${g.list.map(o => esc(((o.items || []).map(i => (i && i.n) || '').filter(Boolean).join('+')) || '只写了金额')).join('　／　')}</div>
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:8px">
+        <button class="btn mini ghost" style="margin:0;padding:7px 11px;font-size:11.5px" onclick="dupSoftKeep('${g.k}')">就是两单</button>
+        <button class="btn mini" style="margin:0;padding:7px 11px;font-size:11.5px" onclick="dupSoftDrop('${g.k}')">挪走多的 ${g.list.length - 1} 张</button>
+      </div>
+    </div>`).join('')}
+    ${gs.length > 5 ? `<div class="hint">还有 ${gs.length - 5} 组，把上面这些处理完再进来。</div>` : ''}
+  </div>`;
 }
 function ledgerBar(){
   const iss = ledgerCheck();
   const nCus = (db.customers||[]).length, nOrd = (db.orders||[]).length;
   if (!iss.length) {
+    const dn = dupSoft().length;
     return `<div class="card" style="background:#f3f8f3;border:1px solid #d8e8d8">
       <div style="font-size:12.5px;font-weight:700;color:#3f6b45">账对得上</div>
-      <div style="font-size:11.5px;line-height:1.8;color:#4f6b52;margin-top:3px">${nCus} 位客人、${nOrd} 张单，每一位的到店次数、累计消费、下次该来，都跟单子一致。金额和日期也没有坏掉的。</div>
+      <div style="font-size:11.5px;line-height:1.8;color:#4f6b52;margin-top:3px">${nCus} 位客人、${nOrd} 张单，每一位的到店次数、累计消费、下次该来，都跟单子一致。金额和日期也没有坏掉的。${dn ? `<br><span style="color:#9a6a1e">不过下面还有 ${dn} 组单像是同一单收了两遍，看一眼再走。</span>` : ''}</div>
       <button class="btn ghost mini" style="margin-top:9px" onclick="render()">再查一遍</button>
     </div>`;
   }
