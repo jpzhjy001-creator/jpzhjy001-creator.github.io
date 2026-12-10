@@ -93,6 +93,7 @@
       + '<input id="ypPass" type="password" placeholder="口令" style="width:100%;box-sizing:border-box;height:46px;border:1px solid #eee;border-radius:12px;padding:0 14px;font-size:16px;margin-bottom:14px" />'
       + '<button id="ypGo" style="width:100%;height:48px;border:0;border-radius:12px;background:#d6336c;color:#fff;font-size:17px;font-weight:600">进店</button>'
       + '<div id="ypMsg" style="font-size:13px;color:#c00;margin-top:10px;min-height:18px"></div>'
+      + '<div style="text-align:center;margin-top:10px"><a href="#" id="ypLocal" style="font-size:12.5px;color:#aaa;text-decoration:none">先不登录，就用这台手机的账本</a></div>'
       + '</div>';
     document.body.appendChild(d);
     var go = function () {
@@ -112,6 +113,12 @@
     };
     d.querySelector('#ypGo').onclick = go;
     d.querySelector('#ypPass').onkeydown = function (e) { if (e.key === 'Enter') go(); };
+    var lk = d.querySelector('#ypLocal');
+    if (lk) lk.onclick = function (e) {
+      e.preventDefault();
+      try { d.remove(); } catch (er) {}
+      try { if (typeof showLock === 'function') showLock(); } catch (er2) {}
+    };
   }
 
   window.YEDA_PRO = { PRO: PRO, setPRO: setPRO, clrPRO: clrPRO, applyTicket: applyTicket, apiBase: API_BASE, loginBox: loginBox, role: ROLE };
@@ -6432,7 +6439,19 @@ function cloudCheckOnOpen(){
          她要的就是店里的账，直接接上，说一句「接上了」就行。 */
       const emptyLocal = !(db.orders||[]).length && !(db.customers||[]).length
         && !(db.appointments||[]).length && !(db.recharges||[]).length && !(db.students||[]).length && !localAt;
-      if (emptyLocal) {
+            /* 这台手机上有真账、云端还是一张空白：别弹「合并/覆盖」让她选，直接推上去 */
+      const emptyCloud = !(res.obj.orders||[]).length && !(res.obj.customers||[]).length
+        && !(res.obj.appointments||[]).length && !(res.obj.recharges||[]).length && !(res.obj.students||[]).length;
+      if (emptyCloud && !emptyLocal) {
+        CLOUD_STATE = { at: 0, msg:'正在把这台手机的账存到云端…' };
+        __lastPush = '';
+        cloudPush().then(() => {
+          toast('这台手机的账已经存到云端了：' + (db.orders||[]).length + ' 单 · ' + (db.customers||[]).length + ' 位客人');
+          if (ui) render();
+        });
+        return;
+      }
+if (emptyLocal) {
         applyObj(res.obj, 'merge');
         CLOUD_STATE = { at: Date.now(), msg: '店里的账已接上' };
         toast('店里的账已经接上了：' + (db.orders||[]).length + ' 单 · ' + (db.customers||[]).length + ' 位客人');
