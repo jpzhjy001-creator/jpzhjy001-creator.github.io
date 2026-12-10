@@ -1,6 +1,141 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
+<!-- 正式版接入层：把「扫码带 token」换成「店号＋口令」，钥匙只放服务器 -->
+<script>
+(function () {
+  var PKEY = 'yeda_pro_v1';
+  var AKEY = 'yeda_api_base';
+  var CKEY = 'yeda_cloud_v1';
+  var ROLE = 'staff';   /* admin / staff / guest */
+
+  var API_BASE = window.YEDA_API || '';
+  try {
+    var qs = new URLSearchParams(location.search + '&' + String(location.hash).replace(/#/g, '&'));
+    var qApi = qs.get('api');
+    if (qApi) { API_BASE = qApi.replace(/\/+$/, ''); localStorage.setItem(AKEY, API_BASE); }
+    else if (localStorage.getItem(AKEY)) API_BASE = localStorage.getItem(AKEY);
+  } catch (e) {}
+  if (!API_BASE) {
+    try {
+      /* 由自有后台同源托管时，接口就是当前域名，不用任何参数 */
+      if (/^http/.test(location.protocol) && location.hostname.indexOf('github.io') < 0 && location.protocol !== 'file:') API_BASE = location.origin;
+    } catch (e) {}
+  }
+
+  function PRO() { try { return JSON.parse(localStorage.getItem(PKEY) || 'null'); } catch (e) { return null; } }
+  function setPRO(p) { try { localStorage.setItem(PKEY, JSON.stringify(p)); } catch (e) {} }
+  function clrPRO() { try { localStorage.removeItem(PKEY); } catch (e) {} }
+
+  /* 1) 所有 api.github.com 请求改写成本后台，并带上票据 */
+  var _fetch = window.fetch;
+  if (_fetch) {
+    window.fetch = function (input, init) {
+      try {
+        var url = (typeof input === 'string') ? input : (input && input.url) || '';
+        var p = PRO();
+        if (API_BASE && url.indexOf('https://api.github.com') === 0) {
+          var nu = API_BASE + url.slice('https://api.github.com'.length);
+          try { window.__proLog = (window.__proLog || []).concat([nu]); } catch (e) {}
+          init = init || {};
+          var h = new Headers(init.headers || {});
+          if (p && p.ticket) h.set('authorization', 'Bearer ' + p.ticket);
+          init.headers = h;
+          return _fetch.call(this, nu, init).then(function (res) {
+            if (res.status === 401 && p && p.ticket) { clrPRO(); setTimeout(function () { location.reload(); }, 60); }
+            return res;
+          });
+        }
+        if (API_BASE && url.indexOf(API_BASE + '/api/inbox') === 0) {
+          var p2 = PRO(), nu2u = url;
+          if (p2 && p2.shop && nu2u.indexOf('shop=') < 0) nu2u += (nu2u.indexOf('?') < 0 ? '?' : '&') + 'shop=' + encodeURIComponent(p2.shop);
+          return _fetch.call(this, nu2u, init);
+        }
+      } catch (e) {}
+      return _fetch.apply(this, arguments);
+    };
+  }
+
+  /* 2) 已登录：把票据写进原来的 cfg，让页面按老逻辑跑 */
+  function applyTicket(p) {
+    var cur = {};
+    try { cur = JSON.parse(localStorage.getItem(CKEY) || '{}') || {}; } catch (e) {}
+    var cfg = Object.assign(cur, {
+      owner: p.owner, repo: p.repo, token: p.ticket,
+      inboxOwner: p.owner, inboxRepo: p.inboxRepo || 'inbox', inboxToken: p.ticket,
+      pro: 1
+    });
+    try { localStorage.setItem(CKEY, JSON.stringify(cfg)); } catch (e) {}
+    /* 店号+口令已经验过身份，后面就别再问一遍口令了 */
+    try {
+      if (ROLE === 'admin') {
+        localStorage.setItem('yeda_unlock_keep_v1', JSON.stringify({ exp: Date.now() + 180 * 864e5, inst: 1 }));
+      } else if (ROLE === 'staff') {
+        var k0 = {};
+        try { k0 = JSON.parse(localStorage.getItem('yeda_staff_keep_v1') || '{}') || {}; } catch (e2) {}
+        localStorage.setItem('yeda_staff_keep_v1', JSON.stringify({ exp: Date.now() + 180 * 864e5, who: k0.who || '', install: 1, at: Date.now() }));
+      }
+    } catch (e3) {}
+  }
+
+  /* 3) 没有票据 → 盖一层登录框 */
+  function loginBox() {
+    if (document.getElementById('yedaProBox')) return;
+    var d = document.createElement('div');
+    d.id = 'yedaProBox';
+    d.style.cssText = 'position:fixed;inset:0;z-index:99999;background:#fff7f9;display:flex;align-items:center;justify-content:center;font-family:-apple-system,"PingFang SC",sans-serif';
+    var shop = '';
+    try { shop = new URLSearchParams(location.search).get('shop') || ''; } catch (e) {}
+    d.innerHTML = '<div style="width:min(88vw,360px);background:#fff;border-radius:18px;padding:26px 22px;box-shadow:0 10px 40px rgba(214,51,108,.14)">'
+      + '<div style="font-size:20px;font-weight:700;color:#d6336c;margin-bottom:6px">野田美甲</div>'
+      + '<div style="font-size:13px;color:#888;margin-bottom:18px">输入店号与口令，一次登录长期有效</div>'
+      + '<input id="ypShop" placeholder="店号" value="' + shop + '" style="width:100%;box-sizing:border-box;height:46px;border:1px solid #eee;border-radius:12px;padding:0 14px;font-size:16px;margin-bottom:10px" />'
+      + '<input id="ypPass" type="password" placeholder="口令" style="width:100%;box-sizing:border-box;height:46px;border:1px solid #eee;border-radius:12px;padding:0 14px;font-size:16px;margin-bottom:14px" />'
+      + '<button id="ypGo" style="width:100%;height:48px;border:0;border-radius:12px;background:#d6336c;color:#fff;font-size:17px;font-weight:600">进店</button>'
+      + '<div id="ypMsg" style="font-size:13px;color:#c00;margin-top:10px;min-height:18px"></div>'
+      + '</div>';
+    document.body.appendChild(d);
+    var go = function () {
+      var s = (document.getElementById('ypShop').value || '').trim();
+      var pw = document.getElementById('ypPass').value || '';
+      if (!s || !pw) { document.getElementById('ypMsg').textContent = '店号和口令都要填'; return; }
+      document.getElementById('ypMsg').textContent = '正在连接…';
+      fetch(API_BASE + '/api/login', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ shop: s, pass: pw })
+      }).then(function (r) { return r.json(); }).then(function (r) {
+        if (!r || !r.ok) { document.getElementById('ypMsg').textContent = (r && r.err) || '登录失败'; return; }
+        setPRO({ shop: r.shop, ticket: r.ticket, owner: r.owner, repo: r.repo, inboxRepo: r.inboxRepo, exp: r.expireAt, name: r.name });
+        applyTicket(r);
+        location.reload();
+      }).catch(function () { document.getElementById('ypMsg').textContent = '连不上服务器，检查网络或服务是否在运行'; });
+    };
+    d.querySelector('#ypGo').onclick = go;
+    d.querySelector('#ypPass').onkeydown = function (e) { if (e.key === 'Enter') go(); };
+  }
+
+  window.YEDA_PRO = { PRO: PRO, setPRO: setPRO, clrPRO: clrPRO, applyTicket: applyTicket, apiBase: API_BASE, loginBox: loginBox, role: ROLE };
+  window.YEDA_API = API_BASE;
+
+  /* 4) 启动检查 */
+  function boot() {
+    if (ROLE === 'guest') return;   /* 客人端不登录，靠 ?shop= 参数进店 */
+    var p = PRO();
+    if (p && p.ticket) { applyTicket(p); return; }
+    /* 老的扫码 cfg 仍然兼容：如果手机里已经存了 token，直接沿用，不弹框 */
+    var old = {};
+    try { old = JSON.parse(localStorage.getItem(CKEY) || '{}') || {}; } catch (e) {}
+    if (old && old.token && old.owner && !old.pro) return;
+    /* 静态托管（比如 GitHub Pages）根本没有后台可登：不弹框，免得人卡在登不进去的界面 */
+    if (!API_BASE) return;
+    loginBox();
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+  else boot();
+})();
+</script>
+
+
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -784,6 +919,7 @@ let ui = {
   custFilter: 'all',
   bill: { cid:'', items:[], amount:'', pay:'微信', note:'' },
   adt: TODAY(),
+  wkBase: '',
   atime: '10:00',
   amode: 'agenda',
   amm: '',
@@ -892,7 +1028,7 @@ function remindWords(c){
 
 /* ========== 渲染入口 ========== */
 function go(tab){ ui.tab = tab; window.scrollTo(0,0); render(); }
-function gotoDay(d){ ui.adt = d; ui.tab = 'appts'; window.scrollTo(0,0); render(); }
+function gotoDay(d){ ui.adt = d; ui.wkBase = weekStart(d); ui.tab = 'appts'; window.scrollTo(0,0); render(); }
 let IN_RENDER = false;
 function render(){
   $('#topdate').textContent = (() => { const d = new Date(); return (d.getMonth()+1)+'月'+d.getDate()+'日 周'+WK[d.getDay()]; })();
@@ -1268,7 +1404,7 @@ function custRow(c){
     <div class="item" onclick="openCustomer('${c.id}')" style="cursor:pointer">
       <div class="av">${esc((c.name||'?').slice(0,1))}</div>
       <div class="mid">
-        <div class="n1">${esc(c.name)} ${c.balance > 0 ? '<span style="font-size:11px;color:var(--deep)">储值' + money(c.balance) + '</span>' : ''}${bdayNow ? '<span style="font-size:10.5px;color:#bf8a3c;margin-left:3px">生日月</span>' : ''}${(c.source === '老客介绍' && !c.refUsed && !(c.visits > 0)) ? '<span style="font-size:10px;color:#a5761c;background:#fff5e2;border-radius:6px;padding:1px 5px;margin-left:4px">待减20</span>' : ''}${c.noshow >= 2 ? '<span style="font-size:10px;color:#b5566f;background:#fdeef1;border-radius:6px;padding:1px 5px;margin-left:4px">爽约' + c.noshow + '次</span>' : ''}</div>
+        <div class="n1">${esc(c.name)} ${c.balance > 0 ? '<span style="font-size:11px;color:var(--deep)">储值' + money(c.balance) + '</span>' : ''}${bdayNow ? '<span style="font-size:10.5px;color:#bf8a3c;margin-left:3px">生日月</span>' : ''}${c.noshow >= 2 ? '<span style="font-size:10px;color:#b5566f;background:#fdeef1;border-radius:6px;padding:1px 5px;margin-left:4px">爽约' + c.noshow + '次</span>' : ''}</div>
         <div class="n2">${c.source ? '[' + esc(c.source) + '] ' : ''}${c.phone ? esc(c.phone) + ' · ' : ''}上次 ${esc(c.lastVisit || '还没来过')}</div>
       </div>
       <span class="tag ${st.cls}">${st.txt}</span>
@@ -1405,11 +1541,10 @@ function openCustomer(id, draft){
         <button class="btn ghost" onclick="copyRemind('${c.id}')">复制催单话术</button>
         <button class="btn ghost" onclick="callCust('${c.id}')">拨打电话</button>
       </div>
-      ${(!isNew && c.source === '老客介绍' && !c.refUsed) ? `
+      ${(!isNew && c.source === '老客介绍' && !(c.visits > 0)) ? `
       <div style="margin-top:10px;padding:11px 13px;background:#fff8e8;border:1px solid #f5e3bd;border-radius:12px;font-size:11.5px;line-height:1.8;color:#8a6118">
-        老客介绍来的，<b>首次到店要减 20</b>。${c.note ? '<br>' + esc(String(c.note).split('｜').filter(x => /介绍人|推荐人/.test(x)).join(' ')) : ''}
-      </div>
-      <button class="btn ghost" style="margin-top:8px;color:#8a6118;border-color:#f0dcb4" onclick="markRefUsed('${c.id}')">这次已经给她减了 20</button>` : ''}
+        老客介绍来的，第一次来就是新客价（减 20）。${c.note ? '<br>' + esc(String(c.note).split('｜').filter(x => /介绍人|推荐人/.test(x)).join(' ')) : ''}
+      </div>` : ''}
       ${isNew ? '' : `<button class="btn ghost" style="margin-top:8px;color:#6d54a8;border-color:#e3d8f5" onclick="toLead('${c.id}')">她问过学美甲 → 记进招生意向</button>`}
       <div class="row" style="margin-top:8px">
         <button class="btn ghost" onclick="billFor('${c.id}')">给她开单</button>
@@ -1633,6 +1768,71 @@ function billFromAppt(aid){
   if (!a.cid) { toast('这条预约没对上客户，先点「开单收款」手动选人'); go('bill'); return; }
   billFor(a.cid, a.service);
   ui.bill.apptId = aid;
+}
+/* 这条预约收了多少钱：新单带 apptId 精确对上；老单没这个字段，就按「同客户 + 同一天」找 */
+function apptOrders(a){
+  if (!a) return [];
+  const all = db.orders || [];
+  const byId = a.id ? all.filter(o => o.apptId && o.apptId === a.id) : [];
+  if (byId.length) return byId;
+  /* 老单没有 apptId：按「同客户 + 同一天」认，别的预约已经认领的单不算第二遍 */
+  return all.filter(o => a.cid && o.cid === a.cid && o.date === a.date && !(o.apptId && o.apptId !== a.id));
+}
+function amtTxt(n){ n = Number(n) || 0; return (Math.round(n*100)/100).toFixed(2).replace(/\.00$/, ''); }
+function apptSum(a){ return (apptOrders(a) || []).reduce((s,o) => s + (Number(o.amount) || 0), 0); }
+function apptMoneyWords(a){
+  const os = apptOrders(a);
+  if (!os.length) return '';
+  const sum = os.reduce((s,o) => s + (Number(o.amount) || 0), 0);
+  const cardOnly = os.every(o => (Number(o.amount) || 0) === 0 && o.cardUsed);
+  return ' · <b style="color:#3f7a58;font-weight:600">' + (cardOnly ? '次卡扣（没收现钱）' : '收 ¥' + amtTxt(sum)) + '</b>';
+}
+function apptMoney(id){
+  const a = (db.appointments||[]).find(x => x.id === id);
+  if (!a) { toast('这条预约找不到了'); return; }
+  const os = apptOrders(a);
+  const c = a.cid ? db.customers.find(x => x.id === a.cid) : null;
+  const sum = os.reduce((s,o) => s + (Number(o.amount) || 0), 0);
+  const line = o => {
+    const items = (o.items || []).map(i => esc(i.n) + ' ' + amtTxt(i.p)).join(' ＋ ') || '（没记项目）';
+    const pay = o.cardUsed ? (o.cardUsed + ((Number(o.amount) || 0) > 0 ? ' ＋ ' + payLabel(o.pay || '') : '')) : (o.pays && o.pays.length > 1
+      ? o.pays.map(p => payLabel(p.p) + ' ¥' + amtTxt(p.amt)).join(' ＋ ')
+      : payLabel(o.pay || ''));
+    return `<div style="padding:9px 0;border-bottom:1px dashed #f0e6ea">
+      <div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline">
+        <div style="font-size:13px;color:#3a3138;line-height:1.6">${items}</div>
+        <b style="font-size:15px;color:#3f7a58;white-space:nowrap">¥${amtTxt(o.amount)}</b>
+      </div>
+      <div style="font-size:11px;color:#a3959c;margin-top:2px">${pay}${o.staff ? ' · ' + esc(o.staff) : ''}${o.voucher ? ' · 券面 ¥' + amtTxt(o.voucher.face) : ''}</div>
+    </div>`;
+  };
+  $('#modal').innerHTML = `
+  <div class="modal" onclick="if(event.target===this)closeModal()">
+    <div class="sheet">
+      <div class="hd"><div style="font-size:17px;font-weight:600">${esc(a.name || '这位客人')}</div><div class="x" onclick="closeModal()">✕</div></div>
+      <div style="font-size:11.5px;color:#8a7a82;line-height:1.8;margin-bottom:6px">
+        ${esc(a.date)} ${esc(a.time || '')} · ${esc(a.service || '没写项目')} · ${esc(staffOf(a))}
+      </div>
+      ${os.length ? `
+      <div style="background:#f6fbf8;border:1px solid #dbeee3;border-radius:12px;padding:4px 12px;margin-top:6px">
+        ${os.map(line).join('')}
+        <div style="display:flex;justify-content:space-between;padding:9px 0;font-size:13px">
+          <span style="color:#5e7f6c">${os.length > 1 ? '共 ' + os.length + ' 笔记账，合计' : '这单实收'}</span>
+          <b style="color:#2f7d55;font-size:16px">¥${amtTxt(sum)}</b>
+        </div>
+      </div>
+      <div class="hint">金额取自收款记录，不是报价。</div>` : `
+      <div style="background:#fff8e8;border:1px solid #f5e3bd;border-radius:12px;padding:11px 13px;margin-top:6px;font-size:12px;line-height:1.8;color:#8a6118">
+        这一单<b>还没有收款记录</b>：打勾只是标了「做完了」，钱没进账。<br>
+        要是钱其实收了，从这儿补记一笔，业绩才算进去。
+      </div>`}
+      <div class="row" style="margin-top:12px">
+        ${os.length ? '' : `<button class="btn" onclick="closeModal();billFromAppt('${a.id}')">现在给她开单</button>`}
+        ${c ? `<button class="btn ghost" onclick="closeModal();openCustomer('${c.id}')">看她的档案</button>` : ''}
+      </div>
+      <button class="btn ghost" style="margin-top:8px" onclick="closeModal();apptEdit('${a.id}')">改时间 / 换项目</button>
+    </div>
+  </div>`;
 }
 function closeModal(){ $('#modal').innerHTML = ''; ui.detail = null; }
 
@@ -2024,7 +2224,7 @@ function voucherBox(){
     <div class="row" style="margin-top:9px">
       <input class="inp" id="vFaceInp" type="number" inputmode="decimal" placeholder="券面额（如 39）" value="${ui.bill.vFace || ''}"
         oninput="onVFace(this.value)">
-      <input class="inp" id="vCodeInp" placeholder="核销码（可不填）" value="${esc(ui.bill.vCode || '')}"
+      <input class="inp" id="vCodeInp" placeholder="核销券码（填了就防重复记账）" value="${esc(ui.bill.vCode || '')}"
         oninput="ui.bill.vCode=this.value">
     </div>
     <div style="margin-top:9px;font-size:12.5px;color:#3a5c9e" id="vDiffLine">项目原价 ¥${money(sum)} － 券面 ¥${money(face)} ＝ <b>补差价 ¥${money(diff)}</b></div>
@@ -2078,17 +2278,12 @@ function viewBill(){
     : null;
   const billCust = (ui.bill.cid && ui.bill.cid !== 'new') ? db.customers.find(c => c.id === ui.bill.cid) : null;
   const _refWho = (billCust && billCust.refBy) ? db.customers.find(x => x.id === billCust.refBy) : null;
-  const _isRefFirst = !!(billCust && _refWho && !(billCust.visits > 0) && !billCust.refUsed);
-  /* 团购单不叠新客券：券面已经让过利了 */
-  const firstCouponBox = isVPay(ui.bill.pay) ? '' : (_isRefFirst ? `
+  /* 老客推荐减 20 已取消：只留新客首单减 20 */
+  const firstCouponBox = isVPay(ui.bill.pay) ? '' : ((billCust && !(billCust.visits > 0) && !billCust.firstCouponUsed) ? `
     <div style="margin-top:10px;padding:11px 13px;background:#fff8e8;border:1px solid #f5e3bd;border-radius:12px;font-size:11.5px;line-height:1.8;color:#8a6118">
-      她是<b>${esc(_refWho.name)}</b>带来的，第一次来。<b>首单减 20</b> 是客人端写着的，这单就减上 —— 减完，${esc(_refWho.name)}名下就多一个真来过的朋友。
+      她是第一次来。<b>客人端承诺过新客首单减 20</b>，这单给她减上。
     </div>
-    <button class="btn ghost" style="margin-top:8px;color:#8a6118;border-color:#f0dcb4" onclick="applyRefBonus()">这单减 20，并给${esc(_refWho.name)}记一功</button>` : ((billCust && !(billCust.visits > 0) && !billCust.firstCouponUsed) ? `
-    <div style="margin-top:10px;padding:11px 13px;background:#fff8e8;border:1px solid #f5e3bd;border-radius:12px;font-size:11.5px;line-height:1.8;color:#8a6118">
-      她是第一次来。<b>客人端承诺过新客首单减 20</b>，这单给她减上，回头才好让她带人来。
-    </div>
-    <button class="btn ghost" style="margin-top:8px;color:#8a6118;border-color:#f0dcb4" onclick="applyFirstCoupon()">这单按新客价减 20</button>` : ''));
+    <button class="btn ghost" style="margin-top:8px;color:#8a6118;border-color:#f0dcb4" onclick="applyFirstCoupon()">这单按新客价减 20</button>` : '');
     const _lv = billCust ? cardLevel(billCust) : { n:'', rate:1, c:'' };
   const _bday = billCust && billCust.birthday && String(billCust.birthday).slice(5,7) === TODAY().slice(5,7);
   const memberBox = (billCust && (_lv.n || _bday)) ? `
@@ -2169,15 +2364,8 @@ function applyFirstCoupon(){
   toast('已按新客首单减 20，实收 ' + money(ui.bill.amount));
 }
 function applyRefBonus(){
-  const auto = (ui.bill.items || []).reduce((s,i) => s + Number(i.p||0), 0);
-  if (!auto) { toast('先选个服务项目'); return; }
-  const c = db.customers.find(x => x.id === ui.bill.cid);
-  const who = c && c.refBy ? db.customers.find(x => x.id === c.refBy) : null;
-  ui.bill.amount = Math.max(0, auto - 20);
-  ui.bill.coupon = true;
-  ui.bill.refBonus = true;
-  render();
-  toast('已减 20，收款后给 ' + ((who && who.name) || '介绍人') + ' 记一功');
+  /* 老客推荐减 20 已取消 */
+  toast('推荐减 20 已经取消了');
 }
 function isPkg(n){ return /套餐/.test(String(n || '')); }
 function applyMemberPrice(){
@@ -2226,6 +2414,13 @@ function submitBill(){
   if (!b.items.length && !cashTotal && !useCard) { toast('选个服务项目或填金额'); return; }
   if (!useCard && cashTotal <= 0 && !vp) { toast('金额要大于0'); return; }
 
+  /* 抖音/美团的券：同一张券码只认一次，防止同一张券被记两遍账 */
+  const vcode = String(b.vCode || '').trim();
+  if (vcode) {
+    const usedV = (db.orders || []).find(o => o && o.voucher && String(o.voucher.code || '').trim().toLowerCase() === vcode.toLowerCase());
+    if (usedV) { toast('这张券已经核销过了：' + (usedV.date || '') + ' · ' + (usedV.name || '') + '，别重复记账'); return; }
+  }
+
   /* 手快连点两下「收款」不会记成两单；但两个人同时给一位客人做、各结各的单是正常的，所以带上「谁做的」 */
   const sig = b.items.map(i => (i && i.n) || '').sort().join('+');
   const meStaff = b.staff || staffList()[0] || '老板娘';
@@ -2264,20 +2459,13 @@ function submitBill(){
   c.nextDue = addDays(t, Number(db.settings.cycleDays)||35);
 
   if (b.coupon) c.firstCouponUsed = true;
-  if (b.refBonus && c.refBy && !c.refUsed) {
-    c.refUsed = true;
-    const who = db.customers.find(x => x.id === c.refBy);
-    if (who){
-      who.refDeals = (Number(who.refDeals) || 0) + 1;
-      who.refMoney = Math.round(((Number(who.refMoney) || 0) + cashTotal) * 100) / 100;
-    }
-  }
+  /* 推荐减 20 已取消，收款不再给介绍人记减免（带来过谁、带来几单，报表照常统计） */
   if (b.card) c.lastCard = b.card;
   const oid = uid();
   const itemsNow = b.items.slice();
   db.orders.push({
     id: oid, cid: c.id, name: c.name, phone: c.phone || '',
-    date: t, items: itemsNow, amount: cashTotal, pay: useCard ? (cashTotal > 0 ? (b.pay || '微信') : '次卡扣') : b.pay, note: b.note || '',
+    date: t, items: itemsNow, amount: cashTotal, pay: useCard ? (cashTotal > 0 ? (b.pay || '微信') : '次卡扣') : b.pay, apptId: b.apptId || '', note: b.note || '',
     pays: (b.pay2 && second > 0) ? [{ p: b.pay, amt: Math.round(amount * 100) / 100 }, { p: b.pay2, amt: second }].filter(x => x.amt > 0) : undefined,
     cardUsed: useCard ? (useCard.name || '次卡') : '',
     staff: b.staff || staffDef() || '老板娘', card: b.card || '',
@@ -3727,9 +3915,43 @@ function nextFreeFor(staff, d, fromMin, durMin, skipId, hands){
 function bothFree(d, s, e, skipId){
   return staffList().every(st => !staffBusy(st, d, s, e, skipId).length);
 }
+/* ---------- 个人调休：自己挑哪天休 ---------- */
+function leaveArr(){
+  if (!db.settings) db.settings = {};
+  if (!Array.isArray(db.settings.leave)) db.settings.leave = [];
+  return db.settings.leave;
+}
+function leavesOn(d){ return leaveArr().filter(x => x.date === d); }
+function onLeave(who, d){ return leaveArr().some(x => x.date === d && x.staff === who); }
+function staffListOn(d){ return staffList().filter(st => !onLeave(st, d)); }
+function leaveWhyOf(who, d){
+  const x = leaveArr().find(y => y.date === d && y.staff === who);
+  return x && x.why ? x.why : '调休';
+}
+function toggleLeave(who, d){
+  const a = leaveArr();
+  const i = a.findIndex(x => x.date === d && x.staff === who);
+  if (i >= 0){ a.splice(i, 1); saveDB(); render(); toast(who + ' ' + d.slice(5) + ' 取消休假'); return; }
+  const liveN = db.appointments.filter(x => x.date === d && x.status !== '已取消' && apptUsesStaff(x, who)).length;
+  if (liveN && !confirm(who + ' 这天已经排了 ' + liveN + ' 单，标成休假这些单得挪走。还标吗？')) return;
+  a.push({ date: d, staff: who, why: '调休', at: Date.now() });
+  saveDB(); render();
+  toast(who + ' ' + d.slice(5) + ' 记成调休' + (liveN ? '（' + liveN + ' 单要挪）' : ''));
+}
+function askLeaveMe(){
+  const d = ($('#lv_date') || {}).value || '';
+  if (!d){ toast('先选哪天'); return; }
+  toggleLeave(myName(), d);
+}
+function myLeavesTxt(){
+  const me = myName(), t = TODAY();
+  const list = leaveArr().filter(x => x.staff === me && String(x.date) >= t).sort((a, b) => String(a.date).localeCompare(String(b.date)));
+  if (!list.length) return '<div style="font-size:12px;color:#b3a1aa;padding:5px 0">还没排休</div>';
+  return list.slice(0, 12).map(x => `<div style="display:flex;align-items:center;justify-content:space-between;padding:8px 0;border-bottom:1px solid #f6f0f3"><span style="font-size:12.5px;color:#5a4a51">${Number(String(x.date).slice(5,7))}月${Number(String(x.date).slice(8))}日 · ${esc(x.why || '调休')}</span><span onclick="toggleLeave('${esc(me)}','${x.date}')" style="cursor:pointer;font-size:11px;color:#b5566f;border:1px solid #eec3d0;border-radius:8px;padding:3px 9px">取消</span></div>`).join('');
+}
 /* 这个点谁手上空着（可以接新单的人） */
 function whoFreeAt(d, s, e, skipId){
-  return staffList().filter(st => !staffBusy(st, d, s, e, skipId).length);
+  return staffListOn(d).filter(st => !staffBusy(st, d, s, e, skipId).length);
 }
 /* 一个钟点里谁在忙 */
 function slotBusyStaff(d, h){
@@ -3747,7 +3969,7 @@ function pickSlot(h){
 function dayGrid(){
   const d = ui.adt, cl = isClosed(d);
   const live = db.appointments.filter(a => a.date === d && a.status !== '已取消');
-  const staffN = staffList().length;
+  const staffN = Math.max(1, staffListOn(d).length);
   const cells = HOURS.map(h => {
     const busy = slotBusyStaff(d, h);
     const n = busy.length;
@@ -3779,6 +4001,12 @@ function dayGrid(){
       <span onclick="toggleClosed('${d}')" style="cursor:pointer;font-size:11px;white-space:nowrap;border-radius:9px;padding:3px 8px;color:${cl ? '#b5566f' : '#a8949c'};border:1px solid ${cl ? '#eec3d0' : '#f0e6ea'};background:${cl ? '#fff' : 'transparent'}">${cl ? (closedWhy(d) || '这天店休') + ' · 点这里开门' : '点这里标店休'}</span>
     </div>
     <div style="display:flex;gap:3px">${cells.join('')}</div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">
+      ${staffList().map(st => {
+        const off = onLeave(st, d);
+        return `<span onclick="toggleLeave('${esc(st)}','${d}')" style="cursor:pointer;font-size:11px;white-space:nowrap;border-radius:9px;padding:4px 9px;border:1px solid ${off ? '#eec3d0' : '#f0e6ea'};background:${off ? '#fdf0f3' : '#fff'};color:${off ? '#b5566f' : '#a8949c'}">${esc(st)} ${off ? '· ' + esc(leaveWhyOf(st, d)) : '· 在班'}</span>`;
+      }).join('')}
+    </div>
     <div class="hint">上午 ${am} 单 · 下午 ${pm} 单 · 晚上 ${ev} 单；${free}。${cl ? '这天店休，先别往里头排；硬要排就先点右上角开门。' : '点哪一格就把「时间」填成那个整点，接着挑客户就能加进去。'}</div>
     ${cl ? `<div style="font-size:11.5px;line-height:1.7;color:#b5566f;margin-top:6px">这天标了店休，客人约上来要回她改时间。真排了单的话，客人来会白跑。</div>` : ''}
     ${cl && live.length ? `<div style="margin-top:8px;border-top:1px dashed #f0dce3;padding-top:8px">
@@ -3793,8 +4021,38 @@ function dayGrid(){
     </div>` : ''}
   </div>`;
 }
+let WK_SW = null;
+function wkBase(){ return ui.wkBase || weekStart(ui.adt || TODAY()); }
+function wkShift(k){
+  ui.wkBase = addDays(weekStart(wkBase()), k * 7);
+  render();
+}
+function wkBackToday(){ ui.wkBase = ''; render(); }
+function wkSwStart(e){
+  const t = (e.touches && e.touches[0]) || e;
+  if (!t) return;
+  WK_SW = { x: t.clientX, y: t.clientY, moved: false };
+}
+function wkSwMove(e){
+  if (!WK_SW) return;
+  const t = (e.touches && e.touches[0]) || e;
+  if (!t) return;
+  const dx = t.clientX - WK_SW.x, dy = t.clientY - WK_SW.y;
+  if (Math.abs(dx) > Math.abs(dy) * 1.3) { WK_SW.moved = true; if (e.cancelable) e.preventDefault(); }
+}
+function wkSwEnd(e){
+  if (!WK_SW) return;
+  const t = (e.changedTouches && e.changedTouches[0]) || e;
+  const dx = t ? t.clientX - WK_SW.x : 0;
+  const sw = WK_SW.moved; WK_SW = null;
+  if (!sw) return;
+  if (dx <= -45) wkShift(1);
+  else if (dx >= 45) wkShift(-1);
+}
 function weekStrip(){
-  const st = weekStart(ui.adt);
+  const st = weekStart(wkBase());
+  const wkOff = Math.round(diffDays(weekStart(TODAY()), st) / 7);
+  const relTxt = wkOff === 0 ? '本周' : (wkOff === 1 ? '下周' : (wkOff === -1 ? '上周' : (wkOff > 0 ? wkOff + ' 周后' : Math.abs(wkOff) + ' 周前')));
   const t = TODAY();
   const cells = [];
   for (let i = 0; i < 7; i++) {
@@ -3817,12 +4075,19 @@ function weekStrip(){
   const capW = dayCapNum() * (7 - closedN);
   return `
   <div class="card">
-    <div style="display:flex;align-items:baseline;justify-content:space-between;margin-bottom:8px">
-      <span style="font-size:12.5px;font-weight:600;color:#3a2a31">这周 ${String(st).slice(5)} 起 · 已排 ${wk} 单</span>
-      <span style="font-size:11px;color:#a8949c">一周能装 ${capW} 单${closedN ? '（休 ' + closedN + ' 天）' : ''}</span>
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:8px">
+      <span style="font-size:12.5px;font-weight:600;color:#3a2a31">${relTxt} ${String(st).slice(5)} 起 · 已排 ${wk} 单</span>
+      <span style="display:flex;align-items:center;gap:5px">
+        <span onclick="wkShift(-1)" style="cursor:pointer;width:22px;height:22px;line-height:20px;text-align:center;border-radius:7px;border:1px solid #f0e6ea;background:#fff;color:#8a6f7a;font-size:12px;user-select:none">‹</span>
+        <span onclick="wkShift(1)" style="cursor:pointer;width:22px;height:22px;line-height:20px;text-align:center;border-radius:7px;border:1px solid #f0e6ea;background:#fff;color:#8a6f7a;font-size:12px;user-select:none">›</span>
+        <span style="font-size:11px;color:#a8949c">一周能装 ${capW} 单${closedN ? '（休 ' + closedN + ' 天）' : ''}</span>
+      </span>
     </div>
-    <div style="display:flex;gap:4px">${cells.join('')}</div>
-    <div class="hint">点哪一天就跳到那天排班。一格写「空」的那天，是想办法把人约过去的日子。</div>
+    <div style="display:flex;gap:4px;touch-action:pan-y;user-select:none;-webkit-user-select:none"
+         ontouchstart="wkSwStart(event)" ontouchmove="return wkSwMove(event)" ontouchend="wkSwEnd(event)" ontouchcancel="wkSwEnd(event)"
+         onmousedown="wkSwStart(event)" onmouseup="wkSwEnd(event)">${cells.join('')}</div>
+    <div class="hint">点哪一天就跳到那天排班；这一排左右滑，或者点 ‹ ›，就翻到上一周、下一周。一格写「空」的那天，是想办法把人约过去的日子。</div>
+    ${wkOff !== 0 ? `<div onclick="wkBackToday()" style="margin-top:7px;font-size:11.5px;color:#b5566f;cursor:pointer;text-align:center;border:1px dashed #f0dce3;border-radius:9px;padding:5px">回到本周</div>` : ''}
   </div>`;
 }
 /* 整月日历：按手机日历「我的-月」的样子，一格一天，点上头的小条就进那天 */
@@ -3970,11 +4235,12 @@ function agendaCard(){
     const note = a.note ? '（' + esc(a.note) + '）' : '';
     return `<div class="agRow${isDone ? ' done' : ''}${canc ? ' canc' : ''}">
       <button class="agChk${isDone ? ' on' : ''}" onclick="toggleDone('${a.id}')">${isDone ? '✓' : ''}</button>
-      <div class="agMid" onclick="apptEdit('${a.id}')">
+      <div class="agMid" onclick="${isDone ? 'apptMoney' : 'apptEdit'}('${a.id}')">
         <div class="agT">${esc(svcShort(a.service))}${esc(a.time.slice(0,5))} ${esc(a.name)}${note}${a.moved ? ' <span style="font-size:10px;color:#c4707f;font-weight:400">改过</span>' : ''}</div>
         <div class="agS">${esc(a.service || '没写项目')} · ${apptHands(a) === 2 ? '两人一起' : esc(staffOf(a))} 做到 ${min2hhmm(hhmm2min(a.time) + apptDur(a))}${canc ? ' · ' + esc(a.status) : ''}${isDone ? ' · 已完成' : ''}</div>
       </div>
       ${a.status === '待服务' ? `<button class="btn mini" style="white-space:nowrap" onclick="billFromAppt('${a.id}')">开单</button>` : ''}
+      ${isDone && apptOrders(a).length ? `<b style="font-size:12.5px;color:#3f7a58;white-space:nowrap;margin-right:8px">¥${amtTxt(apptSum(a))}</b>` : ''}
       <span class="agTime">${esc(a.time.slice(0,5))}</span>
     </div>`;
   }).join('') : '<div class="empty">这天还空着，点下面「添加事项」排第一个</div>';
@@ -4029,11 +4295,12 @@ function viewAppts(){
   const rows = list.length ? list.map(a => `
     <div class="item">
       <div class="av" style="background:#f4f0ff;color:#7a63c9">${esc(a.time.slice(0,5))}</div>
-      <div class="mid" style="cursor:pointer" onclick="apptEdit('${a.id}')">
+      <div class="mid" style="cursor:pointer" onclick="${a.status === '已完成' ? 'apptMoney' : 'apptEdit'}('${a.id}')">
         <div class="n1">${esc(a.name)}${a.moved ? ` <span class="tag warn" style="font-size:10px;padding:1px 5px">改过${(Number(a.moved) || 1) > 1 ? ' ' + Number(a.moved) : ''}</span>` : ''}</div>
         <div class="n2">${esc(a.service||'未填项目')} · ${apptHands(a) === 2 ? '两人一起' : esc(staffOf(a))} 做到 ${min2hhmm(hhmm2min(a.time) + apptDur(a))}${a.note ? ' · ' + esc(a.note) : ''}${(a.status === '待服务' && a.date >= _t) ? ' ' + confChip(a) : ''}</div>
       </div>
       ${a.status === '待服务' ? `<button class="btn mini" style="white-space:nowrap;margin-right:6px" onclick="billFromAppt('${a.id}')">开单</button>` : ''}
+      ${a.status === '已完成' && apptOrders(a).length ? `<b style="font-size:12.5px;color:#3f7a58;white-space:nowrap;margin-right:6px">¥${amtTxt(apptSum(a))}</b>` : ''}
       <span class="tag ${a.status === '已完成' ? 'ok' : (a.status === '已取消' || a.status === '未到店') ? 'bad' : 'warn'}"
         onclick="cycleAppt('${a.id}')" style="cursor:pointer">${esc(a.status)}</span>
     </div>`).join('') : '<div class="empty">这天没有预约</div>';
@@ -4080,6 +4347,16 @@ function viewAppts(){
       <input type="checkbox" id="a_hands" onchange="ui.ahands=this.checked?2:1;refreshSlotHint()"${Number(ui.ahands) === 2 ? ' checked' : ''} style="width:16px;height:16px">
       <span>两个人一起做（手和脚同时开这种，两个工位都占着）</span>
     </label>
+    <label class="lb">这单做多久 · 每单自己定</label>
+    <div class="row" style="align-items:center">
+      <input class="inp" type="number" inputmode="numeric" min="10" max="600" step="5" id="a_dur" value="${Number(ui.adur) > 0 ? Number(ui.adur) : ''}"
+        placeholder="不填＝按项目算（约 ${svcMin(ui.asvc)} 分钟）" onchange="ui.adur=Math.max(0,Number(this.value)||0);refreshSlotHint()" style="flex:1">
+      <span style="font-size:12px;color:#8a7a82;white-space:nowrap;padding-left:6px">分钟</span>
+    </div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:7px">
+      ${[[30,'30 分'],[45,'45 分'],[60,'1 小时'],[90,'1.5 小时'],[120,'2 小时'],[180,'3 小时']].map(x => `<button class="btn ghost mini" style="margin:0;padding:5px 11px;font-size:12px${Number(ui.adur) === x[0] ? ';border-color:#b5566f;color:#b5566f;font-weight:700' : ''}" onclick="setAdur(${x[0]})">${x[1]}</button>`).join('')}
+      <button class="btn ghost mini" style="margin:0;padding:5px 11px;font-size:12px${Number(ui.adur) > 0 ? '' : ';border-color:#b5566f;color:#b5566f;font-weight:700'}" onclick="setAdur(0)">跟项目算</button>
+    </div>
     <div id="slotHint" style="margin-top:8px">${slotHintHTML()}</div>
     <button class="btn" style="margin-top:12px" onclick="addAppt()">+ 加进这天排班</button>
   </div>
@@ -4105,10 +4382,12 @@ function addAppt(){
   if (!c) return;
   if (isClosed(ui.adt) && !confirm(ui.adt.slice(5) + ' ' + (closedWhy(ui.adt) || '这天标了店休') + '，真要排进来吗？客人来了会白跑。')) return;
   const svc = ($('#a_svc') || {}).value || '';
-  const dur = svcMin(svc);
+  const dur = aDurNow();
   const hands = Number(ui.ahands) === 2 ? 2 : 1;
   let want = ui.astaff || '';
-  let st = want || staffDef();
+  const onDutyNow = staffListOn(ui.adt);
+  if (want && onLeave(want, ui.adt) && !confirm(want + ' 这天是' + leaveWhyOf(want, ui.adt) + '，真要排给她吗？')) return;
+  let st = want || (onLeave(staffDef(), ui.adt) ? (onDutyNow[0] || staffDef()) : staffDef());
   let start = hhmm2min(ui.atime), end = start + dur;
 
   if (hands === 2){
@@ -4156,21 +4435,38 @@ function addAppt(){
     status: '待服务', note: ''
   });
   ui.asvc = '';
+  ui.adur = 0;   /* 每单的时长都自己重新定，不沿用上一单的 */
   ui.atime = min2hhmm(end);   /* 下一单最早就是这单做完的点 */
   saveDB(); render();
   toast((hands === 2 ? '两个人一起做 ' : st + ' ') + min2hhmm(start) + '–' + min2hhmm(end) + '，下一单最早 ' + min2hhmm(end));
+}
+/* 这单一单占多久：自己填了就用填的，没填才按项目估。半小时的、三小时的都能排 */
+function aDurNow(){
+  const el = document.getElementById('a_dur');
+  const v = el ? Number(el.value) : 0;
+  if (v > 0) return Math.min(600, Math.max(5, Math.round(v)));
+  const u = Number(ui.adur);
+  if (u > 0) return Math.min(600, Math.max(5, Math.round(u)));
+  return svcMin(ui.asvc || ((document.getElementById('a_svc') || {}).value || ''));
+}
+function setAdur(m){
+  ui.adur = Number(m) > 0 ? Number(m) : 0;
+  const el = document.getElementById('a_dur');
+  if (el) el.value = ui.adur > 0 ? ui.adur : '';
+  refreshSlotHint();
 }
 /* 填单时当场告诉老板：这个人从几点到几点在做，下一单最早几点 */
 function slotHintHTML(){
   const d = ui.adt;
   if (isClosed(d)) return `<div class="hint" style="color:#b5566f;line-height:1.8">这天标了店休，真要排就点上面那张卡右上角先开门。</div>`;
   const svc = ui.asvc || '';
-  const dur = svcMin(svc);
+  const dur = aDurNow();
   const hands = Number(ui.ahands) === 2 ? 2 : 1;
   const pre = ui.astaff || '';
   const st = pre || staffDef();
   const start = hhmm2min(ui.atime || '10:00'), end = start + dur;
   const durTxt = dur % 60 === 0 ? (dur / 60) + ' 小时' : dur + ' 分钟';
+  const manual = Number(ui.adur) > 0 ? ' · 你定的时长' : '';
   const btn = (t) => `<span onclick="ui.atime='${min2hhmm(t)}';render()" style="cursor:pointer;border:1px solid #eec3d0;border-radius:9px;padding:2px 8px;margin-left:3px;background:#fff;white-space:nowrap">排到 ${min2hhmm(t)}</span>`;
 
   if (hands === 2){
@@ -4178,7 +4474,7 @@ function slotHintHTML(){
     if (nx > start){
       return `<div class="hint" style="color:#b5566f;line-height:1.85">两个人一起做，得两个工位同时空：这个点腾不出来。最早 <b>${min2hhmm(nx)}</b>。${btn(nx)}</div>`;
     }
-    return `<div class="hint" style="line-height:1.85">两个人一起做：${min2hhmm(start)}–${min2hhmm(end)}（约 ${durTxt}）两个工位都占着；下一单最早 <b>${min2hhmm(end)}</b>。</div>`;
+    return `<div class="hint" style="line-height:1.85">两个人一起做：${min2hhmm(start)}–${min2hhmm(end)}（约 ${durTxt}${manual}）两个工位都占着；下一单最早 <b>${min2hhmm(end)}</b>。</div>`;
   }
   if (pre){
     const busy = staffBusy(pre, d, start, end);
@@ -4189,11 +4485,11 @@ function slotHintHTML(){
       return `<div class="hint" style="color:#b5566f;line-height:1.85">${esc(pre)} 手上那单（${esc(b.name)}）到 ${min2hhmm(b.e)} 才做完，${min2hhmm(start)} 接不上。${other ? other + ' 这会儿空着。' : ''}这单最早 <b>${min2hhmm(next)}</b>。${btn(next)}</div>`;
     }
     const next = Math.max(nextFreeFor(pre, d, start, dur), end);
-    return `<div class="hint" style="line-height:1.85">${esc(pre)} ${min2hhmm(start)}–${min2hhmm(end)} 空着（这单约 ${durTxt}）；做完她下一单最早 <b>${min2hhmm(next)}</b>。</div>`;
+    return `<div class="hint" style="line-height:1.85">${esc(pre)} ${min2hhmm(start)}–${min2hhmm(end)} 空着（这单约 ${durTxt}${manual}）；做完她下一单最早 <b>${min2hhmm(next)}</b>。</div>`;
   }
   const free = whoFreeAt(d, start, end);
   if (free.length){
-    return `<div class="hint" style="line-height:1.85">这个点 ${free.join('、')} 空着，这单派 ${free[0]}（${min2hhmm(start)}–${min2hhmm(end)}，约 ${durTxt}）；做完她下一单最早 <b>${min2hhmm(Math.max(nextFreeFor(free[0], d, start, dur), end))}</b>。</div>`;
+    return `<div class="hint" style="line-height:1.85">这个点 ${free.join('、')} 空着，这单派 ${free[0]}（${min2hhmm(start)}–${min2hhmm(end)}，约 ${durTxt}${manual}）；做完她下一单最早 <b>${min2hhmm(Math.max(nextFreeFor(free[0], d, start, dur), end))}</b>。</div>`;
   }
   const cand = staffList().map(s => ({ s: s, t: nextFreeFor(s, d, start, dur) })).sort((a, b) => a.t - b.t)[0];
   return `<div class="hint" style="color:#b5566f;line-height:1.85">这个点两个人都还在做上一单，最早 <b>${min2hhmm(cand.t)}</b> 才有空位（${esc(cand.s)}）。${btn(cand.t)}</div>`;
@@ -4575,6 +4871,15 @@ function apptEdit(id){
         <input type="checkbox" id="e_hands" onchange="refreshEditHint()"${apptHands(a) === 2 ? ' checked' : ''} style="width:16px;height:16px">
         <span>两个人一起做（两个工位都占着）</span>
       </label>
+      <label class="lb">这单做多久 · 每单自己定</label>
+      <div class="row" style="align-items:center">
+        <input class="inp" type="number" inputmode="numeric" min="10" max="600" step="5" id="e_dur" value="${apptDur(a)}"
+          onchange="refreshEditHint()" style="flex:1">
+        <span style="font-size:12px;color:#8a7a82;white-space:nowrap;padding-left:6px">分钟</span>
+      </div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:7px">
+        ${[[30,'30 分'],[45,'45 分'],[60,'1 小时'],[90,'1.5 小时'],[120,'2 小时'],[180,'3 小时']].map(x => `<button class="btn ghost mini" style="margin:0;padding:5px 11px;font-size:12px" onclick="setEdur(${x[0]})">${x[1]}</button>`).join('')}
+      </div>
       <div id="editHint" style="margin-top:8px">${editHintHTML(a.id)}</div>
       <label class="lb">备注</label>
       <input class="inp" id="e_note" value="${esc(a.note || '')}" placeholder="她想说的、你要记的">
@@ -4596,7 +4901,7 @@ function apptSave(){
   const note = ($('#e_note') || {}).value || '';
   const st = ($('#e_staff') || {}).value || staffOf(a);
   const hands = ($('#e_hands') || {}).checked ? 2 : 1;
-  const dur = svcMin(svc);
+  const dur = eDurNow(a);
   let fin = t;
   if (d !== a.date || t !== a.time || svc !== (a.service || '') || st !== staffOf(a)){
     if (isClosed(d) && !confirm(d.slice(5) + ' ' + (closedWhy(d) || '这天标了店休') + '，还要改过去吗？客人来了会白跑。')) return;
@@ -4632,6 +4937,18 @@ function apptSave(){
   render();
   toast((moved ? '改到 ' + d.slice(5) + ' ' + fin : '改好了') + '；' + (hands === 2 ? '两个人一起' : st) + ' 这单做到 ' + min2hhmm(hhmm2min(fin) + dur));
 }
+/* 改单时的时长：框里填了就用，没填按项目估 */
+function eDurNow(a){
+  const el = document.getElementById('e_dur');
+  const v = el ? Number(el.value) : 0;
+  if (v > 0) return Math.min(600, Math.max(5, Math.round(v)));
+  return svcMin((($('#e_svc') || {}).value) || ((a && a.service) || ''));
+}
+function setEdur(m){
+  const el = document.getElementById('e_dur');
+  if (el) el.value = Math.min(600, Math.max(5, Math.round(Number(m) || 0)));
+  refreshEditHint();
+}
 /* 改单时也当场算：这个人这会忙不忙、这单做到几点 */
 function editHintHTML(skipId){
   const a = db.appointments.find(x => x.id === skipId);
@@ -4643,7 +4960,7 @@ function editHintHTML(skipId){
   const st = (stEl ? stEl.value : '') || staffOf(a);
   const handsEl = $('#e_hands');
   const hands = handsEl ? (handsEl.checked ? 2 : 1) : apptHands(a);
-  const dur = svcMin(svc);
+  const dur = eDurNow(a);
   const start = hhmm2min(t), end = start + dur;
   const durTxt = dur % 60 === 0 ? (dur / 60) + ' 小时' : dur + ' 分钟';
   if (hands === 2){
@@ -6648,7 +6965,7 @@ function remindNo(){ try { localStorage.setItem('yeda_remind_no_v1', '1'); } cat
 /* ---------- 客人手机往店里递单的那条通道，通不通 ---------- */
 /* 客人点「发送」是先发给中转，再由中转写进收单仓库。中转停了（欠费、下线），
    客人那边看着像「没发出去」，店里这边收单照样正常——所以得单独探一下这条通道。 */
-const RELAY_URL = 'https://yeda-relay-hsyxmcdorg.cn-hangzhou.fcapp.run';
+const RELAY_URL = '';
 let RELAY_OK = null, RELAY_WHY = '', RELAY_AT = 0, __relayBusy = false;
 function relayWord(j, status){
   const msg = String((j && (j.Message || j.message || j.Code || j.code)) || '');
@@ -6660,11 +6977,14 @@ function relayWord(j, status){
 function relayProbe(){
   if (__relayBusy) return Promise.resolve(RELAY_OK);
   __relayBusy = true;
-  return fetch(RELAY_URL + '/?t=' + Date.now(), { cache:'no-store' })
+  /* 客人的单直接递到店里这台服务器（/api/inbox），不再过第三方中转：
+     所以只要自家 health 通，这条通道就是通的 */
+  const _base = (typeof YEDA_PRO !== 'undefined' && YEDA_PRO.apiBase) ? YEDA_PRO.apiBase : '';
+  return fetch(_base + '/api/health?t=' + Date.now(), { cache:'no-store' })
     .then(r => r.text().then(t => {
       let j = null; try { j = JSON.parse(t); } catch(e){}
-      RELAY_OK = !!(r.ok && j && j.ok === true && j.ready === true);
-      RELAY_WHY = RELAY_OK ? '' : relayWord(j, r.status);
+      RELAY_OK = !!(r.ok && j && j.ok === true);
+      RELAY_WHY = RELAY_OK ? '' : ('店里服务器这会儿连不上（HTTP ' + r.status + '）');
       RELAY_AT = Date.now();
     }))
     .catch(e => {
@@ -6909,23 +7229,31 @@ var SBODY0 = '', SPICK = '';
 function showStaffLock(){
   if (!SBODY0) SBODY0 = document.body.innerHTML;
   SPICK = staffWhoSaved();
+  const proOK = staffProOK();
   document.body.innerHTML = '<div style="min-height:100vh;min-height:100dvh;display:flex;align-items:center;justify-content:center;padding:24px;background:#fdf7f9">'
     + '<div style="width:100%;max-width:340px;background:#fff;border:1px solid #f2e6ea;border-radius:18px;padding:22px 20px;box-shadow:0 10px 30px rgba(190,140,160,.12)">'
     + '<div style="font-size:17px;font-weight:700;color:#3a2a31">野田美甲 · 美甲师版</div>'
-    + '<div style="font-size:12px;color:#9b8791;margin-top:5px;line-height:1.7">先点一下你的名字，再输店里的口令</div>'
+    + '<div style="font-size:12px;color:#9b8791;margin-top:5px;line-height:1.7">' + (proOK ? '店里口令已经验过了，点一下你的名字就进' : '先点一下你的名字，再输店里的口令') + '</div>'
     + '<div id="whoBtns" style="display:flex;flex-wrap:wrap;gap:8px;margin-top:13px"></div>'
     + '<div style="display:flex;align-items:flex-start;gap:8px;margin-top:12px;font-size:12px;color:#7d6b73;line-height:1.6">'
     + '<input id="sKeep" type="checkbox" checked style="width:16px;height:16px;margin-top:2px;accent-color:#c2687f">'
-    + '<label for="sKeep">这台手机记住我，30 天内点开直接进，不用再输口令（手机不外借就勾着）</label>'
+    + '<label for="sKeep">这台手机记住我，30 天内点开直接进，不用再选名字（手机不外借就勾着）</label>'
     + '</div>'
-    + '<input id="sPwd" type="password" inputmode="numeric" autocomplete="off" placeholder="口令" style="width:100%;margin-top:13px;padding:12px 14px;font-size:17px;border:1px solid #f0dfe5;border-radius:12px;outline:none;background:#fdf9fb;font-family:inherit">'
+    + (proOK ? '' : '<input id="sPwd" type="password" inputmode="numeric" autocomplete="off" placeholder="口令" style="width:100%;margin-top:13px;padding:12px 14px;font-size:17px;border:1px solid #f0dfe5;border-radius:12px;outline:none;background:#fdf9fb;font-family:inherit">')
     + '<div id="sErr" style="font-size:12px;color:#dd5470;margin-top:7px;height:16px"></div>'
     + '<button onclick="tryStaffIn()" style="width:100%;margin-top:4px;padding:13px;font-size:15px;font-weight:600;color:#fff;background:#c2687f;border:0;border-radius:12px;font-family:inherit">进去干活</button>'
-    + '<div style="font-size:11px;color:#b3a1aa;margin-top:12px;line-height:1.7">这里只有干活要看的：今天做谁、明天排了谁、开单、我自己做了多少。口令忘了问老板娘。</div>'
+    + '<div style="font-size:11px;color:#b3a1aa;margin-top:12px;line-height:1.7">这里只有干活要看的：今天做谁、明天排了谁、开单、我自己做了多少。' + (proOK ? '口令和老板娘进店用的是同一个。' : '口令忘了问老板娘。') + '</div>'
     + '</div></div>';
   paintWho();
   const el = document.getElementById('sPwd');
   if (el) el.onkeydown = function(e){ if (e.key === 'Enter') tryStaffIn(); };
+}
+/* 云端已经用店里的口令（店号+口令那层）验过身份了：员工这层就不再问一遍 */
+function staffProOK(){
+  try {
+    var p = (typeof window !== 'undefined' && window.YEDA_PRO && window.YEDA_PRO.PRO) ? window.YEDA_PRO.PRO() : null;
+    return !!(p && p.ticket);
+  } catch(e){ return false; }
 }
 function paintWho(){
   const box = document.getElementById('whoBtns');
@@ -6940,7 +7268,7 @@ function tryStaffIn(){
   const el = document.getElementById('sPwd'), err = document.getElementById('sErr');
   const v = (el && el.value) || '';
   if (!SPICK) { if (err) err.textContent = '先点一下你的名字'; return; }
-  if (passKey(v) !== passKey(staffPassNow())) { if (err) err.textContent = '口令不对，再试一次'; if (el) { el.value = ''; el.focus(); } return; }
+  if (!staffProOK() && passKey(v) !== passKey(staffPassNow())) { if (err) err.textContent = '口令不对，再试一次'; if (el) { el.value = ''; el.focus(); } return; }
   setStaffWho(SPICK);
   const _k = document.getElementById('sKeep');
   staffKeepSet(!_k || _k.checked, SPICK);
@@ -7096,14 +7424,21 @@ function staffApptRow(a, me, withBtn){
   const dur = Number(apptDur(a)) || 60;
   const end = min2hhmm(hhmm2min(a.time) + dur);
   const pr = staffSvcPrice(a.service);
+  /* 做完了的那行：右边直接给实收多少钱，点一下能看这一单明细 */
+  const done = (st === '已完成');
+  const os = done ? apptOrders(a) : [];
+  const sum = os.reduce((s,o) => s + (Number(o.amount) || 0), 0);
+  const cardOnly = os.length && os.every(o => (Number(o.amount) || 0) === 0 && o.cardUsed);
+  const moneyTag = (done && os.length) ? '<b style="font-size:13px;color:#3f7a58;white-space:nowrap;margin-right:6px">' + (cardOnly ? '次卡扣' : '¥' + amtTxt(sum)) + '</b>' : '';
   const tagMine = mine ? '<span style="font-size:10px;padding:1px 6px;margin-left:5px;border-radius:6px;background:#fdeef1;color:#b5566f">我的</span>' : '';
   const tagSt = (st !== '待服务') ? '<span style="font-size:10px;padding:1px 6px;margin-left:5px;border-radius:6px;background:#f3f1f6;color:#8a7f85">' + esc(st) + '</span>' : '';
   return '<div class="item">'
     + '<div class="av" style="background:' + (mine ? '#fdeef1' : '#f4f0ff') + ';color:' + (mine ? '#b5566f' : '#7a63c9') + ';font-size:12px">' + esc(String(a.time || '').slice(0,5)) + '</div>'
-    + '<div class="mid">'
+    + '<div class="mid"' + (done ? ' style="cursor:pointer" onclick="apptMoney(' + "'" + a.id + "'" + ')"' : '') + '>'
       + '<div class="n1">' + esc(a.name || '客人') + tagMine + tagSt + '</div>'
-      + '<div class="n2">' + esc(a.service || '没写项目') + (pr ? ' · ¥' + pr : '') + (a.note ? ' · ' + esc(a.note) : '') + (apptHands(a) === 2 ? ' · 两人一起' : '') + '</div>'
+      + '<div class="n2">' + esc(a.service || '没写项目') + (pr ? ' · ¥' + pr : '') + (a.note ? ' · ' + esc(a.note) : '') + (apptHands(a) === 2 ? ' · 两人一起' : '') + (done && !os.length ? ' · 还没收款' : '') + '</div>'
     + '</div>'
+    + moneyTag
     + ((withBtn && st === '待服务') ? (staffPhone(a) + '<button class="btn mini" style="white-space:nowrap" onclick="billFromAppt(' + "'" + a.id + "'" + ')">开单</button>') : '')
     + '</div>';
 }
@@ -7187,6 +7522,14 @@ function viewAppts(){
       + '<button class="' + (only ? '' : 'on') + '" onclick="ui.staffOnly=false;render()">看全店</button>'
     + '</div>'
     + blocks
+    + '<div class="card">'
+      + '<div class="h2" style="margin-top:0">我要休哪天</div>'
+      + '<div style="font-size:11.5px;color:#9b8791;line-height:1.7">自己挑，挑完那天新单不会再派给你，老板娘那边也看得见。点下面的休假可以撤。</div>'
+      + '<div style="font-size:12px;color:#9b8791;margin:9px 0 5px">哪天休</div>'
+      + '<input class="inp" type="date" id="lv_date" value="' + (ui.lvDate || tm) + '" onchange="ui.lvDate=this.value">'
+      + '<button class="btn" style="margin-top:10px" onclick="askLeaveMe()">这天我调休</button>'
+      + '<div class="h2">我的休假</div><div>' + myLeavesTxt() + '</div>'
+    + '</div>'
     + '<div class="hint">只看到今天和明天。改时间、换人、取消，请老板娘在管理端改；开错了项目，在今日页那一单后面点「改」就行。你这边点「开单」，这一单就记到你名下。</div>';
 }
 function staffStat(k, v){
@@ -7279,7 +7622,7 @@ function startApp(){
   /* 另一台手机的新单：每分钟对一次，切回页面也对一次 */
   if (typeof cloudReady === 'function' && cloudReady()){
     setTimeout(function(){ autoSync(true); }, 2500);
-    if (!window.__autoSyncT) window.__autoSyncT = setInterval(function(){ autoSync(true); }, 60000);
+    if (!window.__autoSyncT) window.__autoSyncT = setInterval(function(){ autoSync(true); }, 20000);
     if (!window.__autoSyncVis){
       window.__autoSyncVis = true;
       document.addEventListener('visibilitychange', function(){ if (!document.hidden) autoSync(true); });
@@ -7292,7 +7635,7 @@ function startApp(){
   /* 客人自己约的：开门先收一次，之后每 5 分钟看一眼 */
   if (typeof inboxScan === 'function' && inhReady()){
     setTimeout(() => { inboxScan(true); }, 2500);
-    if (!window.__inboxTimer) window.__inboxTimer = setInterval(() => { if (inhReady()) inboxScan(true); }, 60 * 1000);
+    if (!window.__inboxTimer) window.__inboxTimer = setInterval(() => { if (inhReady()) inboxScan(true); }, 20 * 1000);
   }
   /* 手机切回这个页面、或在电脑上点回来时，立刻去收一次（后台被系统挂起时定时器不跑） */
   if (typeof inboxScan === 'function' && !window.__inboxVis){
