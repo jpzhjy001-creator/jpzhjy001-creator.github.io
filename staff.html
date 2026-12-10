@@ -7679,5 +7679,22 @@ if (staffGateOK() || staffKeepOK()) {
   /* 店里账本还没登录：先让「店号+口令」那层顶上，登录回来再画这一层 */
 } else showStaffLock();
 </script>
+<script>
+/* 旧地址（github.io）提示：员工在这里开的单，老板娘看不到 */
+(function(){
+  try {
+    if (location.hostname.indexOf("github.io") < 0) return;
+    if (!/^https?:/.test(location.protocol)) return;
+    var NEWBASE = "http://59.110.68.148/staff.html";
+    var d = document.createElement("div");
+    d.id = "ydStaffBar";
+    d.style.cssText = "position:fixed;left:0;right:0;bottom:0;z-index:99997;background:#fff3f6;border-top:1px solid #f0d6de;padding:10px 12px;display:flex;gap:10px;align-items:center;font-family:inherit;font-size:13px;color:#7a3b4e;line-height:1.5;box-shadow:0 -6px 18px rgba(190,140,160,.12)";
+    d.innerHTML = "<div style=\"flex:1\">这是旧地址，连不上店里的账本，这里开的单老板娘看不到。<br>点右边换新地址，输一次店号就能用。</div><button id=\"ydStaffGo\" style=\"flex:0 0 auto;border:0;border-radius:10px;background:#c2687f;color:#fff;padding:10px 14px;font-size:14px;font-weight:600\">换新地址</button>";
+    document.body.appendChild(d);
+    d.querySelector("#ydStaffGo").onclick = function(){ location.href = NEWBASE; };
+    document.body.style.paddingBottom = "76px";
+  } catch(e) {}
+})();
+</script>
 </body>
 </html>
