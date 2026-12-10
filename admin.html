@@ -117,7 +117,7 @@
     if (lk) lk.onclick = function (e) {
       e.preventDefault();
       try { d.remove(); } catch (er) {}
-      try { if (typeof showLock === 'function') showLock(); } catch (er2) {}
+      try { if (ROLE === 'staff' && typeof showStaffLock === 'function') showStaffLock(); else if (typeof showLock === 'function') showLock(); } catch (er2) {}
     };
   }
 
@@ -7235,6 +7235,20 @@ function cfgLinkCopy(){
   toast('链接已复制。发到另一台手机，她点开就自动填好 —— 别往群里发');
 }
 /* 打开带 #cfg= 的链接：先问一句，确认才写进本机 */
+/* 从旧地址（github.io）搬过来的账：合进本机，然后立刻存到云端 */
+function impFromHash(){
+  var m = String(location.hash || "").match(/#imp=([A-Za-z0-9_-]+)/);
+  if (!m) return false;
+  var o = null;
+  try { o = JSON.parse(unb64url(m[1])); } catch(e){ return false; }
+  if (!o || !Array.isArray(o.orders)) return false;
+  try { history.replaceState(null, "", location.pathname + location.search); } catch(e){}
+  var nb = db.orders.length + " 单 / " + db.customers.length + " 客";
+  try { applyObj(o, "merge"); } catch(e){ return false; }
+  try { toast("旧地址的账搬过来了：原来 " + nb + "，现在 " + db.orders.length + " 单 / " + db.customers.length + " 客"); } catch(e){}
+  setTimeout(function(){ try { cloudPush(1); } catch(e){} }, 1500);
+  return true;
+}
 function cfgFromHash(){
   try {
     const m = (String(location.search || '') + '&' + String(location.hash || '')).match(/[?#&]cfg=([^&]+)/);
@@ -8411,6 +8425,7 @@ function startApp(){
     }
   }
   if (typeof CFG_IMPORTED !== 'undefined' && CFG_IMPORTED) { toast('云端配置已导入，今天会自动存一份'); setTimeout(() => cloudPush(1), 1200); }
+  try { if (typeof impFromHash === 'function') impFromHash(); } catch(e){}
   /* 每天第一份自动备份：等页面画完再存，别抢首屏 */
   if (typeof autoBakRun === 'function') setTimeout(autoBakRun, 2200);
   /* 客人自己约的：开门先收一次，之后每 5 分钟看一眼 */
@@ -8435,6 +8450,32 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.
 if (gateOK()) startApp();
 else if (window.YEDA_API && window.YEDA_PRO) { /* 前面已经有店号+口令那层门，别再压第二道 */ }
 else showLock();
+
+</script>
+<script>
+/* 旧地址（github.io）提示：这里的账不在店里的云端上，一键搬到自建站点 */
+(function(){
+  try {
+    if (location.hostname.indexOf("github.io") < 0) return;
+    if (!/^https?:/.test(location.protocol)) return;
+    var NEWBASE = "http://59.110.68.148";
+    function go(){
+      try {
+        var payload = JSON.stringify(db);
+        if (payload.length > 500000) { alert("这台手机的账比较大（" + Math.round(payload.length/1024) + "KB），先在设置里导出备份，到新地址再用「合并导入」"); return; }
+        location.href = NEWBASE + "/admin.html#imp=" + b64url(payload);
+      } catch(e){ alert("搬不了：" + e.message); }
+    }
+    window.__ydMig = go;
+    var d = document.createElement("div");
+    d.id = "ydMigBar";
+    d.style.cssText = "position:fixed;left:0;right:0;bottom:0;z-index:99997;background:#fff3f6;border-top:1px solid #f0d6de;padding:10px 12px;display:flex;gap:10px;align-items:center;font-family:inherit;font-size:13px;color:#7a3b4e;line-height:1.5;box-shadow:0 -6px 18px rgba(190,140,160,.12)";
+    d.innerHTML = "<div style=\"flex:1\">你开的是旧地址，这本账没在店里的云端上。<br>点右边搬过去，账一单不丢。</div><button id=\"ydMigBtn\" style=\"flex:0 0 auto;border:0;border-radius:10px;background:#c2687f;color:#fff;padding:10px 14px;font-size:14px;font-weight:600\">搬过去</button>";
+    document.body.appendChild(d);
+    d.querySelector("#ydMigBtn").onclick = go;
+    document.body.style.paddingBottom = "76px";
+  } catch(e) {}
+})();
 </script>
 </body>
 </html>
