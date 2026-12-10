@@ -117,7 +117,7 @@
     if (lk) lk.onclick = function (e) {
       e.preventDefault();
       try { d.remove(); } catch (er) {}
-      try { if (typeof showLock === 'function') showLock(); } catch (er2) {}
+      try { if (ROLE === 'staff' && typeof showStaffLock === 'function') showStaffLock(); else if (typeof showLock === 'function') showLock(); } catch (er2) {}
     };
   }
 
@@ -7675,6 +7675,8 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.
 if (staffGateOK() || staffKeepOK()) {
   try { sessionStorage.setItem(S_UNLOCK, '1'); } catch(e){}
   startStaff();
+} else if (window.YEDA_API && !(window.YEDA_PRO && window.YEDA_PRO.PRO && window.YEDA_PRO.PRO())) {
+  /* 店里账本还没登录：先让「店号+口令」那层顶上，登录回来再画这一层 */
 } else showStaffLock();
 </script>
 </body>
