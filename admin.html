@@ -1126,7 +1126,7 @@ function updateMeter(){
   const e1 = $('#mToday'), e2 = $('#mMonth'), e3 = $('#mCnt');
   if (e1) e1.textContent = '¥' + money(s1);
   if (e2) e2.textContent = '¥' + money(s2);
-  if (e3) e3.textContent = td.length + ' 单';
+  if (e3) e3.textContent = td.length + ' 单'; if (e3 && db.orders.length > td.length) e3.textContent = td.length + ' 单 · 全店 ' + db.orders.length + ' 单';
 }
 
 /* ========== 今日 ========== */
@@ -7236,6 +7236,34 @@ function cfgLinkCopy(){
 }
 /* 打开带 #cfg= 的链接：先问一句，确认才写进本机 */
 /* 从旧地址（github.io）搬过来的账：合进本机，然后立刻存到云端 */
+/* 本机是空的、店里的账在云端：先盖住首屏那个「0 单」，等取回来再撤 */
+function __pullVeil(){ setTimeout(function(){ try{ __pullVeilGo(); }catch(e){} }, 250); }
+function __pullVeilGo(){
+  try {
+    if (!(typeof cloudReady === "function" && cloudReady())) return;
+    if (db.orders.length || db.customers.length) return;
+    if (document.getElementById("__clv")) return;
+    var d = document.createElement("div");
+    d.id = "__clv";
+    d.style.cssText = "position:fixed;inset:0;z-index:99990;background:rgba(253,247,249,.98);display:flex;align-items:center;justify-content:center;flex-direction:column;gap:16px;font-family:inherit";
+    d.innerHTML = "<div style=\"width:36px;height:36px;border:3px solid #f0d6de;border-top-color:#c2687f;border-radius:50%\"></div>"
+      + "<div style=\"font-size:16px;color:#7a3b4e;font-weight:600\">正在把店里的账取回来…</div>"
+      + "<div style=\"font-size:12.5px;color:#a7959e;line-height:1.7;text-align:center\">这台手机第一次接店里的账<br>几秒钟，别关页面，<b>更别重新开单</b></div>";
+    document.body.appendChild(d);
+    var t0 = Date.now();
+    var iv = setInterval(function(){
+      if (db.orders.length || db.customers.length) { clearInterval(iv); try{ d.remove(); }catch(e){} return; }
+      if (Date.now() - t0 > 9000) {
+        clearInterval(iv); try{ d.remove(); }catch(e){}
+        var b = document.createElement("div");
+        b.style.cssText = "position:fixed;left:12px;right:12px;bottom:18px;z-index:99991;background:#fff3f6;border:1px solid #f0d6de;border-radius:14px;padding:12px 14px;font-size:13.5px;color:#7a3b4e;line-height:1.6;font-family:inherit";
+        b.innerHTML = "这次没取到店里的账。<b>先别开单</b>，点这里再取一次";
+        b.onclick = function(){ try{ b.remove(); }catch(e){} try{ cloudCheckOnOpen(); }catch(e){} };
+        document.body.appendChild(b);
+      }
+    }, 400);
+  } catch(e) {}
+}
 function impFromHash(){
   var m = String(location.hash || "").match(/#imp=([A-Za-z0-9_-]+)/);
   if (!m) return false;
@@ -8403,6 +8431,7 @@ function migrateStaffNames(){
 
 /* ========== 启动 ========== */
 function startApp(){
+  __pullVeil();
   try { migrateStaffNames(); } catch(e){}
   kbAdapt();
   AWAY = awayScan();
