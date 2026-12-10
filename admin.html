@@ -7372,6 +7372,8 @@ function tryUnlock(){
 /* ---------- 云端：GitHub 仓库里存一份账本 ---------- */
 function b64enc(str){ return btoa(unescape(encodeURIComponent(str))); }
 function b64dec(b64){ return decodeURIComponent(escape(atob(String(b64 || '').replace(/\s/g, '')))); }
+/* 云端 at 有的是数字时间戳、有的是 ISO 字符串：一律转毫秒，别让 '2026-12-09T13:20:22.900Z' 被 Number() 读成 0 */
+function numAt(v){ if (typeof v === 'number') return v; const n = Number(v); if (n) return n; const t = Date.parse(String(v || '')); return t > 0 ? t : 0; }
 function ghUrl(){ return 'https://api.github.com/repos/' + encodeURIComponent(CLOUD.owner) + '/' + encodeURIComponent(CLOUD.repo) + '/contents/' + String(CLOUD.path || 'data/shop.json').split('/').map(encodeURIComponent).join('/'); }
 function ghHead(){ return { 'Authorization':'Bearer ' + CLOUD.token, 'Accept':'application/vnd.github+json', 'Content-Type':'application/json' }; }
 function cloudPull(){
@@ -7396,7 +7398,7 @@ function cloudPull(){
       if (!r.ok) { const er = new Error('读取失败 ' + r.status); er.status = r.status; throw er; }
       return r.json().then(j => {
         let obj = null, at = 0, dev = '';
-        try { const p = JSON.parse(b64dec(j.content)); obj = p.db || p; at = Number(p.at) || 0; dev = String(p.dev || ''); } catch(e){}
+        try { const p = JSON.parse(b64dec(j.content)); obj = p.db || p; at = numAt(p.at); dev = String(p.dev || ''); } catch(e){}
         return { obj, sha:j.sha, at, dev };
       });
     });
